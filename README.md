@@ -24,6 +24,18 @@ Tests (protocol, estimator, and a full UI run against the mock rig; screenshots 
 ./gradlew testDebugUnitTest
 ```
 
+## Automatic builds
+
+GitHub Actions (`.github/workflows/build.yml`) builds the debug APK and runs every test on each push and pull request.
+
+- **Every push:** the APK is attached to the workflow run (Actions tab → the run → Artifacts), named `RigRemote-0.1.<build>-<commit>.apk`.
+  Test reports and the mock-rig screenshots are attached too.
+- **Pushes to `main`:** after a green build, the `latest` release is replaced with the new APK at a fixed link:
+  `https://github.com/trevorhough802/rigremote/releases/download/latest/RigRemote-latest.apk`
+- The version number is the build number (`0.1.<build>`), so each build installs as an update.
+- All builds are signed with the debug key in `app/debug.keystore`, so updates install over each other and keep your data.
+  That key is for personal debug builds only. It is public in this repo, so don't use it for a store release.
+
 ## Features
 
 | Screen | What it does |
