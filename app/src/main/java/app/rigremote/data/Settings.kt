@@ -1,0 +1,134 @@
+package app.rigremote.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.store by preferencesDataStore("settings")
+
+data class AppSettings(
+    val lastAddress: String? = null,
+    val lastName: String? = null,
+    val autoReconnect: Boolean = true,
+    val mockMode: Boolean = false,
+    /** Blocks every write to a real device until the user turns it off (hardware test plan). */
+    val writeLock: Boolean = true,
+    val confirmEachWrite: Boolean = false,
+    val allowDangerous: Boolean = false,
+    val clockSyncOnConnect: Boolean = true,
+    val shiftLimit: Int = 50,
+    /** UNCONFIRMED: whether the device reads the session offset in °F or in its display unit. */
+    val shiftInFahrenheit: Boolean = true,
+    val debugUnlocked: Boolean = false,
+    val firmwareAutoCheck: Boolean = true,
+    val fw: FirmwareInfo = FirmwareInfo(),
+    val pendingRestore: PendingRestore? = null,
+)
+
+data class FirmwareInfo(
+    val checkedAt: Long = 0,
+    val latestVersion: String? = null,
+    val url: String? = null,
+    val sha256: String? = null,
+    val batteryLatest: String? = null,
+    val dismissedVersion: String? = null,
+)
+
+/** A preset temperature we temporarily changed for live control and must put back. */
+data class PendingRestore(val address: String, val slot: Int, val tempF: Int, val tempC: Int) {
+    fun encode() = "$address|$slot|$tempF|$tempC"
+
+    companion object {
+        fun decode(s: String?): PendingRestore? = s?.split("|")?.takeIf { it.size == 4 }?.let {
+            runCatching { PendingRestore(it[0], it[1].toInt(), it[2].toInt(), it[3].toInt()) }.getOrNull()
+        }
+    }
+}
+
+class SettingsStore(private val context: Context) {
+    private object K {
+        val lastAddress = stringPreferencesKey("last_address")
+        val lastName = stringPreferencesKey("last_name")
+        val autoReconnect = booleanPreferencesKey("auto_reconnect")
+        val mockMode = booleanPreferencesKey("mock_mode")
+        val writeLock = booleanPreferencesKey("write_lock")
+        val confirmEachWrite = booleanPreferencesKey("confirm_each_write")
+        val allowDangerous = booleanPreferencesKey("allow_dangerous")
+        val clockSync = booleanPreferencesKey("clock_sync")
+        val shiftLimit = intPreferencesKey("shift_limit")
+        val shiftF = booleanPreferencesKey("shift_f")
+        val debug = booleanPreferencesKey("debug_unlocked")
+        val fwAuto = booleanPreferencesKey("fw_auto")
+        val fwChecked = longPreferencesKey("fw_checked")
+        val fwVersion = stringPreferencesKey("fw_version")
+        val fwUrl = stringPreferencesKey("fw_url")
+        val fwSha = stringPreferencesKey("fw_sha")
+        val fwBattery = stringPreferencesKey("fw_battery")
+        val fwDismissed = stringPreferencesKey("fw_dismissed")
+        val pendingRestore = stringPreferencesKey("pending_restore")
+    }
+
+    val flow: Flow<AppSettings> = context.store.data.map { p -> p.toSettings() }
+
+    suspend fun current(): AppSettings = flow.first()
+
+    private fun Preferences.toSettings() = AppSettings(
+        lastAddress = this[K.lastAddress],
+        lastName = this[K.lastName],
+        autoReconnect = this[K.autoReconnect] ?: true,
+        mockMode = this[K.mockMode] ?: false,
+        writeLock = this[K.writeLock] ?: true,
+        confirmEachWrite = this[K.confirmEachWrite] ?: false,
+        allowDangerous = this[K.allowDangerous] ?: false,
+        clockSyncOnConnect = this[K.clockSync] ?: true,
+        shiftLimit = this[K.shiftLimit] ?: 50,
+        shiftInFahrenheit = this[K.shiftF] ?: true,
+        debugUnlocked = this[K.debug] ?: false,
+        firmwareAutoCheck = this[K.fwAuto] ?: true,
+        fw = FirmwareInfo(
+            checkedAt = this[K.fwChecked] ?: 0,
+            latestVersion = this[K.fwVersion],
+            url = this[K.fwUrl],
+            sha256 = this[K.fwSha],
+            batteryLatest = this[K.fwBattery],
+            dismissedVersion = this[K.fwDismissed],
+        ),
+        pendingRestore = PendingRestore.decode(this[K.pendingRestore]),
+    )
+
+    suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
+        if (address == null) it.remove(K.lastAddress) else it[K.lastAddress] = address
+        if (name == null) it.remove(K.lastName) else it[K.lastName] = name
+    }
+    suspend fun setAutoReconnect(v: Boolean) = context.store.edit { it[K.autoReconnect] = v }
+    suspend fun setMockMode(v: Boolean) = context.store.edit { it[K.mockMode] = v }
+    suspend fun setWriteLock(v: Boolean) = context.store.edit { it[K.writeLock] = v }
+    suspend fun setConfirmEachWrite(v: Boolean) = context.store.edit { it[K.confirmEachWrite] = v }
+    suspend fun setAllowDangerous(v: Boolean) = context.store.edit { it[K.allowDangerous] = v }
+    suspend fun setClockSync(v: Boolean) = context.store.edit { it[K.clockSync] = v }
+    suspend fun setShiftLimit(v: Int) = context.store.edit { it[K.shiftLimit] = v.coerceIn(5, 127) }
+    suspend fun setShiftInFahrenheit(v: Boolean) = context.store.edit { it[K.shiftF] = v }
+    suspend fun setDebugUnlocked(v: Boolean) = context.store.edit { it[K.debug] = v }
+    suspend fun setFirmwareAutoCheck(v: Boolean) = context.store.edit { it[K.fwAuto] = v }
+    suspend fun dismissFirmware(version: String?) = context.store.edit {
+        if (version == null) it.remove(K.fwDismissed) else it[K.fwDismissed] = version
+    }
+    suspend fun saveFirmwareCheck(version: String?, url: String?, sha: String?, battery: String?) = context.store.edit {
+        it[K.fwChecked] = System.currentTimeMillis()
+        if (version != null) it[K.fwVersion] = version
+        if (url != null) it[K.fwUrl] = url
+        if (sha != null) it[K.fwSha] = sha
+        if (battery != null) it[K.fwBattery] = battery
+    }
+    suspend fun setPendingRestore(r: PendingRestore?) = context.store.edit {
+        if (r == null) it.remove(K.pendingRestore) else it[K.pendingRestore] = r.encode()
+    }
+}

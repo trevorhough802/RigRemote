@@ -1,0 +1,85 @@
+package app.rigremote.device
+
+import app.rigremote.data.CycleDao
+import app.rigremote.data.HeatCycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Logs every heat cycle locally: start/end time, preset, target temperature and battery %.
+ * Cycles cut off by a disconnect stay incomplete, and cycles where charging was seen are flagged.
+ * The estimator ignores both.
+ */
+class CycleTracker(
+    private val repo: RigRepository,
+    private val dao: CycleDao,
+    private val scope: CoroutineScope,
+) {
+    private var openId: Long? = null
+    private var startTarget: Int? = null
+    private var wasActive = false
+    private var settleJob: Job? = null
+
+    fun start() {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            dao.abandonStale(now, now - 10 * 60_000)
+        }
+        scope.launch {
+            repo.state.collect { st -> onState(st) }
+        }
+    }
+
+    private suspend fun onState(st: RigState) {
+        val s = st.status
+        if (!st.connected || s == null) {
+            // Lost the link mid-cycle: leave it incomplete so it is never counted.
+            openId?.let { id -> dao.finish(id, System.currentTimeMillis(), null, complete = false, charging = false, liveAdjusted = false) }
+            openId = null; wasActive = false
+            return
+        }
+        val active = s.sessionActive
+        if (active && !wasActive) {
+            settleJob?.cancel()
+            val target = repo.liveTargetF(st) ?: st.activePreset?.tempF ?: 0
+            startTarget = target
+            openId = dao.insert(
+                HeatCycle(
+                    deviceAddress = st.address ?: "", startedAt = System.currentTimeMillis(),
+                    presetSlot = s.preset, targetTempF = target, batteryStart = s.battery, charging = s.charging,
+                )
+            )
+        } else if (active) {
+            val id = openId
+            if (id != null) {
+                if (s.charging) dao.markCharging(id)
+                val t = repo.liveTargetF(st)
+                if (t != null && startTarget != null && t != startTarget) dao.markAdjusted(id)
+            }
+        } else if (wasActive) {
+            val id = openId
+            if (id != null) {
+                val existing = dao.get(id)
+                dao.finish(
+                    id, System.currentTimeMillis(), s.battery, complete = true,
+                    charging = (existing?.charging ?: false) || s.charging,
+                    liveAdjusted = existing?.liveAdjusted ?: false,
+                )
+                // The battery reading often settles a little after the coil switches off.
+                settleJob = scope.launch {
+                    delay(20_000)
+                    val now = repo.state.value
+                    val ns = now.status
+                    if (now.connected && ns != null && !ns.sessionActive && !ns.charging) {
+                        val c = dao.get(id)
+                        if (c?.batteryEnd != null && ns.battery < c.batteryEnd) dao.updateBatteryEnd(id, ns.battery)
+                    }
+                }
+            }
+            openId = null
+        }
+        wasActive = active
+    }
+}
