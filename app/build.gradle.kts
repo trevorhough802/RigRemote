@@ -12,16 +12,31 @@ android {
         }
     }
 
+    // CI sets GITHUB_RUN_NUMBER, so every automatic build is a newer version that installs over the last one.
+    val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+
     defaultConfig {
         applicationId = "app.rigremote"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = ciBuild ?: 1
+        versionName = "0.1.${ciBuild ?: 0}"
+    }
+
+    signingConfigs {
+        // A fixed debug key shared by every machine, so CI builds update each other in place
+        // (Android refuses an update signed with a different key). Debug-only; not a release key.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
