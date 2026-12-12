@@ -3,8 +3,7 @@ package app.rigremote.ui
 import app.rigremote.community.CommunityService
 import app.rigremote.community.Leaderboard
 import app.rigremote.community.Player
-import app.rigremote.community.PreviewCommunity
-import app.rigremote.community.Ranking
+import app.rigremote.cloud.CommunitySync
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -60,19 +59,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val cycles: StateFlow<List<HeatCycle>> = db.cycles().recent().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val usable = db.cycles().usable().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    // ---- community (preview data until there's a server)
-    val community: CommunityService = PreviewCommunity()
+    // ---- account + community (sample data until the build has Firebase settings)
+    val cloud = c.cloud
+    val cloudUser = cloud.user
+    val community: CommunityService = c.community
 
-    /** The name others would see: your chosen one, else the rig's. */
-    val communityName: StateFlow<String> = combine(settings, state) { s, st -> s.communityName ?: st.name ?: s.lastName ?: "You" }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "You")
+    /** The name others would see: your chosen one, else the rig's, else your account's first name. */
+    val communityName: StateFlow<String> = combine(settings, state, cloudUser) { s, st, u ->
+        CommunitySync.displayName(s.communityName, st.name ?: s.lastName, u?.name)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "You")
 
-    val leaderboard: StateFlow<Leaderboard?> = combine(settings, state, communityName) { s, st, name ->
-        if (!s.showLeaderboard) return@combine null
-        val dabs = st.analytics?.totalHeatingCycles
-        val you = if (s.joinLeaderboard && dabs != null) Player("you", name, dabs, isYou = true) else null
-        Ranking.build(community.players(), you)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val you = combine(settings, state, communityName, cloudUser) { s, st, name, u ->
+        val dabs = st.analytics?.totalHeatingCycles ?: s.lastDabs
+        when {
+            !s.joinLeaderboard || dabs == null -> null
+            community.isPreview -> Player("you", name, dabs, isYou = true)
+            else -> u?.let { Player(it.uid, name, dabs, isYou = true) }
+        }
+    }.distinctUntilChanged()
+
+    /** Null while hidden, signed out (online mode) or still loading. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val leaderboard: StateFlow<Leaderboard?> = combine(settings.map { it.showLeaderboard }, cloudUser.map { it != null }) { show, signedIn ->
+        show && (community.isPreview || signedIn)
+    }.distinctUntilChanged().flatMapLatest { on -> if (on) community.leaderboard(you) else flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun signIn(activity: android.app.Activity, onDone: (String) -> Unit, onBackupFound: (Pair<String, Backup.Summary>) -> Unit) = viewModelScope.launch {
+        cloud.signIn(activity).fold(
+            { u ->
+                onDone("Signed in as ${u.email ?: u.name ?: "your Google account"}")
+                // New phone or reinstall: offer the account's backup straight away.
+                runCatching { cloud.downloadBackup() }.getOrNull()?.let { json ->
+                    runCatching { json to backup.summarize(json) }.getOrNull()?.let(onBackupFound)
+                }
+            },
+            { onDone(it.message ?: "Sign-in didn't work") },
+        )
+    }
+
+    fun signOut() = viewModelScope.launch { cloud.signOut() }
+
+    fun cloudBackupNow(onDone: (String) -> Unit) = viewModelScope.launch {
+        onDone(runCatching { cloud.uploadBackup(backup.export()) }.fold(
+            { settingsStore.setLastCloudBackup(System.currentTimeMillis()); "Backed up to your Google account" },
+            { "Backup didn't go through: ${it.message}" },
+        ))
+    }
+
+    fun readCloudBackup(onRead: (Result<Pair<String, Backup.Summary>>) -> Unit) = viewModelScope.launch {
+        onRead(runCatching {
+            val json = cloud.downloadBackup() ?: error("There's no backup in this account yet")
+            json to backup.summarize(json)
+        })
+    }
+
+    fun setAutoCloudBackup(v: Boolean) = viewModelScope.launch { settingsStore.setAutoCloudBackup(v) }
 
     fun setShowLeaderboard(v: Boolean) = viewModelScope.launch { settingsStore.setShowLeaderboard(v) }
     fun setJoinLeaderboard(v: Boolean) = viewModelScope.launch { settingsStore.setJoinLeaderboard(v) }

@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Only asked for if you turn on "Show me on the globe"; rounded to about 25 km before it leaves the phone. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- Not required so the mock device mode can run on any phone or emulator. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['s', 't']) && newData.child('s').isBoolean() && newData.child('t').isNumber() && newData.child('t').val() <= now",
+        "s": { ".validate": true },
+        "t": { ".validate": true },
+        "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+        "lon": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

@@ -1,0 +1,32 @@
+rules_version = '2';
+// Rig Remote — Firestore rules. Paste into Firebase console → Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // Private cloud backup: one document per account, only its owner can read or write it.
+    match /backups/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['data', 'size', 'app', 'savedAt'])
+        && request.resource.data.data is bytes
+        && request.resource.data.size is int && request.resource.data.size < 1000000
+        && request.resource.data.savedAt == request.time;
+    }
+
+    // Leaderboard: anyone signed in can read; you can only write your own entry.
+    match /leaderboard/{uid} {
+      allow read: if signedIn();
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['name', 'dabs', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
+        && request.resource.data.dabs is int
+        && request.resource.data.dabs >= 0 && request.resource.data.dabs < 1000000
+        && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

@@ -44,6 +44,7 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
             .put("showLeaderboard", s.showLeaderboard).put("joinLeaderboard", s.joinLeaderboard)
             .put("showGlobe", s.showGlobe).put("joinGlobe", s.joinGlobe)
             .putOpt("communityName", s.communityName)
+            .put("autoCloudBackup", s.autoCloudBackup)
             .putOpt("chargeRateLow", s.chargeRates.low).putOpt("chargeRateHigh", s.chargeRates.high))
         return root.toString(2)
     }
@@ -100,6 +101,7 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
             if (s.has("showGlobe")) settings.setShowGlobe(s.getBoolean("showGlobe"))
             if (s.has("joinGlobe")) settings.setJoinGlobe(s.getBoolean("joinGlobe"))
             if (s.has("communityName")) settings.setCommunityName(s.getString("communityName"))
+            if (s.has("autoCloudBackup")) settings.setAutoCloudBackup(s.getBoolean("autoCloudBackup"))
             settings.setChargeRates(ChargeEstimator.Rates(s.optDoubleOrNull("chargeRateLow"), s.optDoubleOrNull("chargeRateHigh")))
         }
         return Summary(library.size, names.size, cycles.size)

@@ -58,6 +58,11 @@ data class AppSettings(
     val joinGlobe: Boolean = false,
     /** Name shown to others; falls back to the rig's name. */
     val communityName: String? = null,
+    /** Last dab count read from the rig, so your entry doesn't vanish while it's off. */
+    val lastDabs: Int? = null,
+    /** Back up to your Google account by itself (at most daily, when you close the app). */
+    val autoCloudBackup: Boolean = true,
+    val lastCloudBackup: Long = 0,
 ) {
     val communityVisible get() = showLeaderboard || showGlobe
 }
@@ -115,6 +120,9 @@ class SettingsStore(private val context: Context) {
         val showGlobe = booleanPreferencesKey("community_show_globe")
         val joinGlobe = booleanPreferencesKey("community_join_globe")
         val communityName = stringPreferencesKey("community_name")
+        val lastDabs = intPreferencesKey("last_dabs")
+        val autoCloud = booleanPreferencesKey("auto_cloud_backup")
+        val lastCloud = longPreferencesKey("last_cloud_backup")
     }
 
     val flow: Flow<AppSettings> = combine(context.store.data, context.secrets.data) { p, sec ->
@@ -156,6 +164,9 @@ class SettingsStore(private val context: Context) {
         showGlobe = this[K.showGlobe] ?: true,
         joinGlobe = (this[K.showGlobe] ?: true) && (this[K.joinGlobe] ?: false),
         communityName = this[K.communityName]?.takeIf { it.isNotBlank() },
+        lastDabs = this[K.lastDabs],
+        autoCloudBackup = this[K.autoCloud] ?: true,
+        lastCloudBackup = this[K.lastCloud] ?: 0,
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -217,6 +228,10 @@ class SettingsStore(private val context: Context) {
     suspend fun setCommunityName(v: String?) = context.store.edit {
         if (v.isNullOrBlank()) it.remove(K.communityName) else it[K.communityName] = v.trim().take(MAX_COMMUNITY_NAME)
     }
+
+    suspend fun setLastDabs(v: Int) = context.store.edit { it[K.lastDabs] = v }
+    suspend fun setAutoCloudBackup(v: Boolean) = context.store.edit { it[K.autoCloud] = v }
+    suspend fun setLastCloudBackup(v: Long) = context.store.edit { it[K.lastCloud] = v }
 
     suspend fun setGithubToken(v: String?) = context.secrets.edit {
         if (v.isNullOrBlank()) it.remove(K.ghToken) else it[K.ghToken] = v.trim()

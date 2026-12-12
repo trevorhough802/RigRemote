@@ -65,6 +65,11 @@ fun CommunityScreen(vm: MainViewModel) {
         if (settings.showGlobe) add(Pane.GLOBE to "Live globe")
     }
     if (panes.isEmpty()) return
+    val user by vm.cloudUser.collectAsStateWithLifecycle()
+    if (!vm.community.isPreview && user == null) {
+        SignInCard(vm)
+        return
+    }
     val shown = if (panes.any { it.first == pane }) pane else panes.first().first
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -97,7 +102,7 @@ private fun PreviewNote() {
         Icon(RigIcons.Info, null, tint = Palette.Cool, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            "Preview with sample people. Nothing about you is sent anywhere yet.",
+            "Preview with sample people. Nothing about you is sent anywhere.",
             style = MaterialTheme.typography.bodySmall, color = Palette.TextMid,
         )
     }
@@ -110,8 +115,13 @@ private fun LeaderboardPane(vm: MainViewModel) {
     val board by vm.leaderboard.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
-    val b = board ?: return
     val tap = rememberTap()
+    val b = board ?: run {
+        Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.TopCenter) {
+            Text("Loading the leaderboard…", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMid)
+        }
+        return
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).tabContentPadding(),
@@ -135,6 +145,7 @@ private fun LeaderboardPane(vm: MainViewModel) {
                         "Join to see the five people just ahead of you and the five just behind.",
                         "Join leaderboard",
                     ) { tap.confirm(); vm.setJoinLeaderboard(true) }
+                    b.you == null && !vm.community.isPreview && settings.lastDabs != null -> EmptyAround("Saving your entry…", "You'll appear here in a moment.", null) {}
                     b.you == null -> EmptyAround("Connect your rig", "Your rank appears once the app has read your dab count from the rig.", null) {}
                     else -> b.aroundYou.forEach { BoardRow(it, you = b.you, showGap = true) }
                 }
@@ -279,6 +290,7 @@ private fun ColumnScope.EmptyAround(title: String, body: String, action: String?
 private fun GlobePane(vm: MainViewModel) {
     val presence by remember { vm.community.presence() }.collectAsStateWithLifecycle(Presence(0, 0, emptyList()))
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val joinGlobe = rememberJoinGlobe(vm)
 
     Column(Modifier.fillMaxSize().tabContentPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -293,7 +305,59 @@ private fun GlobePane(vm: MainViewModel) {
                 "Show me while I dab", settings.joinGlobe,
                 subtitle = "A rounded location (about 25 km), only during a session",
                 icon = RigIcons.Globe, iconTint = Palette.Cool,
-            ) { vm.setJoinGlobe(it) }
+            ) { joinGlobe(it) }
+        }
+    }
+}
+
+/**
+ * Turning "show me on the globe" on asks for approximate location when the live community is on
+ * (the preview never uses it). Without permission you still count as online, just without a pin.
+ */
+@Composable
+private fun rememberJoinGlobe(vm: MainViewModel): (Boolean) -> Unit {
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(vm) {
+        { on: Boolean ->
+            vm.setJoinGlobe(on)
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (on && !vm.community.isPreview && !granted) ask.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
+}
+
+@Composable
+private fun SignInCard(vm: MainViewModel) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    var note by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).tabContentPadding(), verticalArrangement = Arrangement.Center) {
+        Panel(highlight = Brush.linearGradient(listOf(Palette.Cool.copy(alpha = 0.14f), Color.Transparent))) {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(Palette.Cool.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(RigIcons.Globe, null, tint = Palette.Cool, modifier = Modifier.size(26.dp)) }
+            Spacer(Modifier.height(16.dp))
+            Text("Join the community", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Sign in with Google to see the live leaderboard and globe. You choose what's shared: " +
+                    "your name and dab count, and only if you turn it on, a rounded location during a session.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextMid,
+            )
+            Spacer(Modifier.height(18.dp))
+            RigButton(
+                "Sign in with Google",
+                { activity?.let { vm.signIn(it, { m -> note = m }, { }) } },
+                Modifier.fillMaxWidth(), kind = ButtonKind.Primary, icon = RigIcons.User, enabled = vm.cloud.canSignIn,
+            )
+            note?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextMid)
+            }
         }
     }
 }
@@ -343,11 +407,12 @@ fun CommunitySettings(vm: MainViewModel) {
         icon = RigIcons.Globe, iconTint = Palette.Cool,
     ) { vm.setShowGlobe(it) }
     Divider()
+    val joinGlobe = rememberJoinGlobe(vm)
     ToggleRow(
         "Show me on the globe", settings.joinGlobe, enabled = settings.showGlobe,
         subtitle = "A rounded location, only while a session runs",
         icon = RigIcons.Target, iconTint = Palette.Cool,
-    ) { vm.setJoinGlobe(it) }
+    ) { joinGlobe(it) }
     Divider()
     SettingRow("Display name", subtitle = name, icon = RigIcons.Pencil, iconTint = Palette.TextMid, onClick = { editing = true }) {
         Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp))

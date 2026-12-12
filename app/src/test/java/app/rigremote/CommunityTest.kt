@@ -74,4 +74,37 @@ class CommunityTest {
         assertEquals(p.inSession, p.pins.size)
         assertTrue(p.pins.all { it.lat in -90f..90f && it.lon in -190f..190f })
     }
+
+    /** What the Firebase queries return, rebuilt from a full table, must rank the same as ranking the full table. */
+    @Test
+    fun serverWindowMatchesFullRanking() {
+        val r = kotlin.random.Random(3)
+        repeat(200) {
+            val people = List(r.nextInt(0, 30)) { Player("p$it", "P$it", r.nextInt(0, 12) * 10) }
+            val me = Player("me", "Me", r.nextInt(0, 12) * 10, isYou = true)
+            val full = Ranking.build(people, me)
+
+            val all = people + me
+            val greater = all.count { it.dabs > me.dabs }
+            val top = all.sortedByDescending { it.dabs }.take(Ranking.TOP).map { if (it.id == "me") me else it }
+            val above = people.filter { it.dabs > me.dabs }.sortedBy { it.dabs }.take(Ranking.AROUND)
+            val below = people.filter { it.dabs <= me.dabs }.sortedByDescending { it.dabs }.take(Ranking.AROUND)
+            val gF = if (above.size < Ranking.AROUND) null else all.count { it.dabs > above.maxOf { a -> a.dabs } }
+            val server = Ranking.fromWindow(top, me, above, below, greater, all.size, gF)
+
+            assertEquals(full.you!!.rank, server.you!!.rank)
+            assertEquals(full.totalPlayers, server.totalPlayers)
+            // Same ranks around you (who exactly is listed among equal counts may differ).
+            assertEquals(full.aroundYou.map { it.rank to it.player.dabs }, server.aroundYou.map { it.rank to it.player.dabs })
+            assertEquals(full.top.map { it.rank to it.player.dabs }, server.top.map { it.rank to it.player.dabs })
+        }
+    }
+
+    @Test
+    fun serverWindowWithoutYou() {
+        val b = Ranking.fromWindow(others.takeLast(10).reversed(), null, emptyList(), emptyList(), 0, 40)
+        assertNull(b.you)
+        assertEquals(40, b.totalPlayers)
+        assertEquals((1..10).toList(), b.top.map { it.rank })
+    }
 }
