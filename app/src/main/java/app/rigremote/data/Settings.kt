@@ -3,6 +3,7 @@ package app.rigremote.data
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -31,6 +32,12 @@ data class AppSettings(
     val firmwareAutoCheck: Boolean = true,
     val fw: FirmwareInfo = FirmwareInfo(),
     val pendingRestore: PendingRestore? = null,
+    /** Phone vibration on taps of the main controls. */
+    val vibrateOnTap: Boolean = true,
+    /** Phone vibration when the rig is plugged in or unplugged. */
+    val vibrateOnCharger: Boolean = true,
+    /** Learned charging rates, percent per minute (below / above 80 %). */
+    val chargeRates: ChargeEstimator.Rates = ChargeEstimator.Rates(),
 )
 
 data class FirmwareInfo(
@@ -74,6 +81,10 @@ class SettingsStore(private val context: Context) {
         val fwBattery = stringPreferencesKey("fw_battery")
         val fwDismissed = stringPreferencesKey("fw_dismissed")
         val pendingRestore = stringPreferencesKey("pending_restore")
+        val vibrateTap = booleanPreferencesKey("vibrate_tap")
+        val vibrateCharger = booleanPreferencesKey("vibrate_charger")
+        val chargeLow = doublePreferencesKey("charge_rate_low")
+        val chargeHigh = doublePreferencesKey("charge_rate_high")
     }
 
     val flow: Flow<AppSettings> = context.store.data.map { p -> p.toSettings() }
@@ -102,6 +113,9 @@ class SettingsStore(private val context: Context) {
             dismissedVersion = this[K.fwDismissed],
         ),
         pendingRestore = PendingRestore.decode(this[K.pendingRestore]),
+        vibrateOnTap = this[K.vibrateTap] ?: true,
+        vibrateOnCharger = this[K.vibrateCharger] ?: true,
+        chargeRates = ChargeEstimator.Rates(this[K.chargeLow], this[K.chargeHigh]),
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -130,5 +144,12 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setPendingRestore(r: PendingRestore?) = context.store.edit {
         if (r == null) it.remove(K.pendingRestore) else it[K.pendingRestore] = r.encode()
+    }
+    suspend fun setVibrateOnTap(v: Boolean) = context.store.edit { it[K.vibrateTap] = v }
+    suspend fun setVibrateOnCharger(v: Boolean) = context.store.edit { it[K.vibrateCharger] = v }
+    /** Blends a finished charge's measured rates into the learned ones. */
+    suspend fun learnChargeRates(measured: ChargeEstimator.Rates) = context.store.edit {
+        measured.low?.let { v -> it[K.chargeLow] = ChargeEstimator.blend(it[K.chargeLow], v) }
+        measured.high?.let { v -> it[K.chargeHigh] = ChargeEstimator.blend(it[K.chargeHigh], v) }
     }
 }

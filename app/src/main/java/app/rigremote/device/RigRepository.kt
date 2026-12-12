@@ -144,6 +144,9 @@ class RigRepository(
 
     private fun toast(msg: String) { _messages.tryEmit(msg) }
 
+    /** Shows a short message in the app (snackbar). */
+    fun notify(msg: String) = toast(msg)
+
     // ------------------------------------------------------------------ connection
 
     private suspend fun switchTransport(useMock: Boolean) {

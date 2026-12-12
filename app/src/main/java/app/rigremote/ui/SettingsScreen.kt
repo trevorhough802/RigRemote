@@ -1,27 +1,28 @@
 package app.rigremote.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,11 +33,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rigremote.BuildConfig
+import app.rigremote.firmware.FirmwareManager
 import app.rigremote.firmware.OtaState
 import app.rigremote.protocol.Limits
 import app.rigremote.protocol.TempUnit
@@ -50,69 +53,120 @@ fun SettingsScreen(vm: MainViewModel, onOpenDebug: () -> Unit, onScan: () -> Uni
     val s = st.status
     var renaming by remember { mutableStateOf(false) }
     var versionTaps by remember { mutableIntStateOf(0) }
+    val tap = rememberTap()
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).tabContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Section("Rig") {
+        // ---- rig identity card
+        Panel(highlight = Brush.verticalGradient(listOf(Palette.Ember.copy(alpha = 0.35f), Palette.Hairline))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Palette.EmberGradient),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(RigIcons.FlameSolid, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(26.dp)) }
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(st.name ?: settings.lastName ?: "—", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(st.name ?: settings.lastName ?: "—", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(st.info?.model, st.serial ?: st.info?.serial).joinToString(" · ").ifEmpty { "Not connected" },
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, color = Palette.TextMid,
                     )
                 }
-                OutlinedButton(onClick = { renaming = true }, enabled = st.connected) { Text("Rename") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Temperature unit")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = s?.unit == TempUnit.F, onClick = { vm.repo.setUnit(TempUnit.F) }, label = { Text("°F") }, enabled = s != null)
-                FilterChip(selected = s?.unit == TempUnit.C, onClick = { vm.repo.setUnit(TempUnit.C) }, label = { Text("°C") }, enabled = s != null)
-            }
-            ToggleRow("Haptic feedback", s?.haptics == true, enabled = s != null) { vm.repo.setHaptics(it) }
-            var autoOff by remember { mutableFloatStateOf((s?.autoOffMinutes ?: 5).toFloat()) }
-            LaunchedEffect(s?.autoOffMinutes) { s?.autoOffMinutes?.let { if (it > 0) autoOff = it.toFloat() } }
-            Text("Auto shut-off: ${autoOff.toInt()} min")
-            Slider(
-                autoOff, { autoOff = it }, onValueChangeFinished = { vm.repo.setAutoOff(autoOff.toInt()) },
-                valueRange = Limits.AUTO_OFF_MIN.toFloat()..Limits.AUTO_OFF_MAX.toFloat(), enabled = s != null,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.repo.setCleaning(!st.cleaningActive) }, enabled = st.connected && s?.sessionActive != true) {
-                    Text(if (st.cleaningActive) "Stop cleaning assist" else "Cleaning assist")
-                }
+                RigButton("Rename", { renaming = true }, kind = ButtonKind.Secondary, icon = RigIcons.Pencil, height = 40.dp, enabled = st.connected)
             }
         }
 
-        Section("Connection") {
-            ToggleRow("Auto-reconnect to this rig", settings.autoReconnect) { vm.setAutoReconnect(it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.repo.disconnect(forget = true); onScan() }) { Text("Connect a different rig") }
-                if (st.connected) TextButton(onClick = { vm.repo.disconnect() }) { Text("Disconnect") }
+        Group("Rig") {
+            SettingRow("Temperature unit", icon = RigIcons.Thermometer, iconTint = Palette.Ember)
+            Segmented(
+                listOf(TempUnit.F to "°F", TempUnit.C to "°C"), s?.unit, { vm.repo.setUnit(it) },
+                Modifier.fillMaxWidth().padding(bottom = 6.dp), enabled = s != null,
+            )
+            Divider()
+            ToggleRow(
+                "Rig vibration", s?.haptics == true, enabled = s != null,
+                subtitle = "The rig's own buzz on button presses",
+                icon = RigIcons.Vibrate, iconTint = Palette.Cool,
+            ) { vm.repo.setHaptics(it) }
+            Divider()
+            var autoOff by remember { mutableFloatStateOf((s?.autoOffMinutes ?: 5).toFloat()) }
+            LaunchedEffect(s?.autoOffMinutes) { s?.autoOffMinutes?.let { if (it > 0) autoOff = it.toFloat() } }
+            SettingRow("Auto shut-off", subtitle = "Turns the rig off when idle", icon = RigIcons.Power, iconTint = Palette.Warn, enabled = s != null) {
+                Text("${autoOff.toInt()} min", style = Numeric.merge(MaterialTheme.typography.titleSmall), color = Palette.TextMid)
             }
-            ToggleRow("Mock device (no hardware)", settings.mockMode) { vm.setMockMode(it) }
+            Slider(
+                autoOff, { if (it.toInt() != autoOff.toInt()) tap.fineTick(); autoOff = it },
+                onValueChangeFinished = { vm.repo.setAutoOff(autoOff.toInt()) },
+                valueRange = Limits.AUTO_OFF_MIN.toFloat()..Limits.AUTO_OFF_MAX.toFloat(), enabled = s != null,
+                colors = rigSliderColors(),
+            )
+            Divider()
+            SettingRow(
+                "Cleaning assist", subtitle = if (st.cleaningActive) "Running" else "Gentle heat to help cleaning",
+                icon = RigIcons.Drop, iconTint = Palette.Ok,
+                enabled = st.connected && s?.sessionActive != true,
+            ) {
+                RigButton(
+                    if (st.cleaningActive) "Stop cleaning" else "Start", { vm.repo.setCleaning(!st.cleaningActive) },
+                    kind = if (st.cleaningActive) ButtonKind.Danger else ButtonKind.Secondary, height = 36.dp,
+                    enabled = st.connected && s?.sessionActive != true,
+                )
+            }
+        }
+
+        Group("Phone") {
+            ToggleRow(
+                "Vibrate on taps", settings.vibrateOnTap,
+                subtitle = "Light feedback on buttons, presets and sliders",
+                icon = RigIcons.Vibrate, iconTint = Palette.Ember,
+            ) { vm.setVibrateOnTap(it) }
+            Divider()
+            ToggleRow(
+                "Charger alerts", settings.vibrateOnCharger,
+                subtitle = "Vibrate when the rig is plugged in (two taps) or unplugged (one buzz)",
+                icon = RigIcons.Bolt, iconTint = Palette.Ok,
+            ) { vm.setVibrateOnCharger(it) }
+        }
+
+        Group("Connection") {
+            ToggleRow("Auto-reconnect", settings.autoReconnect, subtitle = "Reconnect to this rig whenever it's nearby", icon = RigIcons.Link, iconTint = Palette.Cool) {
+                vm.setAutoReconnect(it)
+            }
+            Divider()
+            SettingRow("Connect a different rig", icon = RigIcons.Bluetooth, iconTint = Palette.Cool, onClick = { vm.repo.disconnect(forget = true); onScan() }) {
+                Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp))
+            }
+            if (st.connected) {
+                Divider()
+                SettingRow("Disconnect", icon = RigIcons.Close, iconTint = Palette.Danger, onClick = { vm.repo.disconnect() })
+            }
+            Divider()
+            ToggleRow("Mock device", settings.mockMode, subtitle = "Try the app without hardware", icon = RigIcons.Sparkle, iconTint = Palette.TextMid) {
+                vm.setMockMode(it)
+            }
         }
 
         FirmwareSection(vm)
 
-        Section("About") {
-            Text(
-                "Rig Remote ${BuildConfig.VERSION_NAME}",
-                modifier = Modifier.clickable {
+        Group("About") {
+            SettingRow(
+                "Rig Remote", subtitle = "Version ${BuildConfig.VERSION_NAME}", icon = RigIcons.Info, iconTint = Palette.TextMid,
+                onClick = {
                     versionTaps++
                     if (versionTaps >= 7) { vm.setDebugUnlocked(true); versionTaps = 0 }
                 },
             )
             Text(
                 "Works offline. The internet is only used for the optional firmware check. No accounts, no analytics.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, color = Palette.TextLo, modifier = Modifier.padding(bottom = 6.dp),
             )
             if (settings.debugUnlocked) {
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onOpenDebug) { Text("Open debug tools") }
+                Divider()
+                SettingRow("Open debug tools", icon = RigIcons.Code, iconTint = Palette.Warn, onClick = onOpenDebug) {
+                    Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -122,31 +176,34 @@ fun SettingsScreen(vm: MainViewModel, onOpenDebug: () -> Unit, onScan: () -> Uni
         val clean = name.filter { it.code in 0x20..0x7E }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Rename rig") },
+            containerColor = Palette.Surface2,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Rename rig", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         name, { name = it.take(Limits.NAME_MAX) }, singleLine = true,
                         label = { Text("Name (${clean.length}/${Limits.NAME_MAX})") },
-                        isError = clean != name,
+                        isError = clean != name, shape = RoundedCornerShape(16.dp), colors = rigFieldColors(),
                     )
-                    if (clean != name) Text("Only plain letters, numbers and symbols are supported.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                    Text("The new name may only show in Bluetooth scans after the rig restarts.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (clean != name) Text("Only plain letters, numbers and symbols are supported.", style = MaterialTheme.typography.bodySmall, color = Palette.Danger)
+                    Text("The new name may only show in Bluetooth scans after the rig restarts.", style = MaterialTheme.typography.bodySmall, color = Palette.TextLo)
                 }
             },
             confirmButton = {
-                Button(enabled = clean.isNotBlank() && clean == name, onClick = { vm.rename(name); renaming = false }) { Text("Rename") }
+                RigButton("Rename", { vm.rename(name); renaming = false }, kind = ButtonKind.Primary, enabled = clean.isNotBlank() && clean == name)
             },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+            dismissButton = { RigButton("Cancel", { renaming = false }, kind = ButtonKind.Ghost) },
         )
     }
 }
 
+/** A labelled group of rows on one card. */
 @Composable
-fun ToggleRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        Eyebrow(title, Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), content = content)
     }
 }
 
@@ -162,30 +219,44 @@ private fun FirmwareSection(vm: MainViewModel) {
     var confirm by remember { mutableStateOf(false) }
     val fw = settings.fw
 
-    Section("Firmware (optional)") {
-        Text("On rig: ${st.info?.firmwareVersion ?: "—"}   ·   battery board: ${st.info?.batteryFirmware ?: "—"}", fontSize = 14.sp)
+    Group("Firmware · optional") {
+        SettingRow(
+            "On rig: ${st.info?.firmwareVersion ?: "—"}",
+            subtitle = "Battery board ${st.info?.batteryFirmware ?: "—"}",
+            icon = RigIcons.Download, iconTint = Palette.Cool,
+        )
         Text(
             "Latest: ${fw.latestVersion ?: "unknown"}" +
                 (if (fw.checkedAt > 0) " · checked ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(fw.checkedAt))}" else ""),
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall, color = Palette.TextMid,
         )
+        Spacer(Modifier.height(4.dp))
+        Divider()
         ToggleRow("Check automatically when online", settings.firmwareAutoCheck) { vm.setFirmwareAutoCheck(it) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.checkFirmware { result = it } }, enabled = !checking) { Text(if (checking) "Checking…" else "Check now") }
-            result?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RigButton(if (checking) "Checking…" else "Check now", { vm.checkFirmware { result = it } }, kind = ButtonKind.Secondary, icon = RigIcons.Refresh, height = 40.dp, enabled = !checking)
+            Spacer(Modifier.width(10.dp))
+            result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextMid) }
         }
 
         val canInstall = available != null || (fw.latestVersion != null && st.info?.firmwareVersion != null &&
-            app.rigremote.firmware.FirmwareManager.isNewer(fw.latestVersion, st.info?.firmwareVersion))
+            FirmwareManager.isNewer(fw.latestVersion, st.info?.firmwareVersion))
         if (canInstall) {
-            Spacer(Modifier.height(8.dp))
-            Text("Update ${fw.latestVersion} is available. Installing is optional; the app works the same either way.", color = MaterialTheme.colorScheme.secondary, fontSize = 14.sp)
-            Button(onClick = { confirm = true }, enabled = ota !is OtaState.Sending && ota !is OtaState.Downloading) { Text("Install update…") }
+            Divider()
+            Spacer(Modifier.height(10.dp))
+            Text("Update ${fw.latestVersion} is available", style = MaterialTheme.typography.titleSmall, color = Palette.Cool)
+            Text("Installing is optional; the app works the same either way.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMid)
+            Spacer(Modifier.height(10.dp))
+            RigButton(
+                "Install update…", { confirm = true }, kind = ButtonKind.Primary, icon = RigIcons.Download, height = 44.dp,
+                enabled = ota !is OtaState.Sending && ota !is OtaState.Downloading,
+            )
+            Spacer(Modifier.height(10.dp))
         }
         if (batteryAvail != null) {
             Text(
                 "A battery-board update ($batteryAvail) is also listed. This app doesn't install battery-board updates: the official procedure looks incomplete for large images, so it isn't safe to copy.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, color = Palette.TextLo, modifier = Modifier.padding(bottom = 10.dp),
             )
         }
 
@@ -194,8 +265,14 @@ private fun FirmwareSection(vm: MainViewModel) {
             is OtaState.Downloading -> Progress("Downloading… ${o.pct}%", o.pct / 100f)
             is OtaState.Sending -> Progress("Sending to rig: ${o.sentBlocks}/${o.totalBlocks}. Keep the phone close; don't close the app.", o.sentBlocks.toFloat() / o.totalBlocks)
             OtaState.Finishing -> Progress("Finishing…", 1f)
-            OtaState.Done -> { Text("Done. The rig is restarting and will reconnect.", color = Ok); TextButton(onClick = { vm.firmware.reset() }) { Text("OK") } }
-            is OtaState.Failed -> { Text("Update failed: ${o.reason}", color = MaterialTheme.colorScheme.error); TextButton(onClick = { vm.firmware.reset() }) { Text("OK") } }
+            OtaState.Done -> Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Done. The rig is restarting and will reconnect.", color = Palette.Ok, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                RigButton("OK", { vm.firmware.reset() }, kind = ButtonKind.Ghost, height = 36.dp)
+            }
+            is OtaState.Failed -> Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Update failed: ${o.reason}", color = Palette.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                RigButton("OK", { vm.firmware.reset() }, kind = ButtonKind.Ghost, height = 36.dp)
+            }
         }
     }
 
@@ -203,27 +280,34 @@ private fun FirmwareSection(vm: MainViewModel) {
         val blockers = vm.firmware.blockers()
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Install firmware ${fw.latestVersion}?") },
+            containerColor = Palette.Surface2,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Install firmware ${fw.latestVersion}?", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("This downloads the official firmware, checks its SHA-256 checksum, and sends it to your rig over Bluetooth. It takes a few minutes.")
-                    Text("Keep the rig on and the phone close until it finishes. An interrupted update could leave the rig needing recovery.", color = Warn, fontSize = 13.sp)
-                    Text("Note: this app works without the update. It's only offered here in case you want new features such as holiday light modes.", fontSize = 13.sp)
-                    if (settings.writeLock && !st.isMock) Text("The write lock is on (Debug). Turn it off first.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    blockers.forEach { Text("• $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This downloads the official firmware, checks its SHA-256 checksum, and sends it to your rig over Bluetooth. It takes a few minutes.", color = Palette.TextMid)
+                    Text("Keep the rig on and the phone close until it finishes. An interrupted update could leave the rig needing recovery.", color = Palette.Warn, style = MaterialTheme.typography.bodySmall)
+                    Text("This app works without the update. It's only offered in case you want new features such as holiday light modes.", style = MaterialTheme.typography.bodySmall, color = Palette.TextLo)
+                    if (settings.writeLock && !st.isMock) Text("The write lock is on (Debug). Turn it off first.", color = Palette.Danger, style = MaterialTheme.typography.bodySmall)
+                    blockers.forEach { Text("• $it", color = Palette.Danger, style = MaterialTheme.typography.bodySmall) }
                 }
             },
             confirmButton = {
-                Button(enabled = blockers.isEmpty() && (!settings.writeLock || st.isMock), onClick = { confirm = false; vm.firmware.install() }) { Text("Install") }
+                RigButton(
+                    "Install", { confirm = false; vm.firmware.install() }, kind = ButtonKind.Primary,
+                    enabled = blockers.isEmpty() && (!settings.writeLock || st.isMock), haptic = { it.confirm() },
+                )
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now") } },
+            dismissButton = { RigButton("Not now", { confirm = false }, kind = ButtonKind.Ghost) },
         )
     }
 }
 
 @Composable
 private fun Progress(label: String, f: Float) {
-    Spacer(Modifier.height(8.dp))
-    Text(label, fontSize = 13.sp)
-    LinearProgressIndicator(progress = { f.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+    Column(Modifier.padding(bottom = 12.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        LevelBar(f, Palette.EmberHorizontal, Modifier.fillMaxWidth().height(6.dp))
+    }
 }

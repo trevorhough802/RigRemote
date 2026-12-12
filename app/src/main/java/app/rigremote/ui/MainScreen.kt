@@ -5,6 +5,16 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,31 +22,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,10 +48,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,21 +64,26 @@ import app.rigremote.ble.BlePermissions
 import app.rigremote.device.Conn
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    CONTROL("Control", Icons.Filled.Home),
-    LIGHTS("Lights", Icons.Filled.Star),
-    PRESETS("Presets", Icons.AutoMirrored.Filled.List),
-    HISTORY("History", Icons.Filled.DateRange),
-    SETTINGS("Settings", Icons.Filled.Settings),
+    CONTROL("Control", RigIcons.Flame),
+    LIGHTS("Lights", RigIcons.Light),
+    PRESETS("Presets", RigIcons.Presets),
+    HISTORY("History", RigIcons.History),
+    SETTINGS("Settings", RigIcons.Settings),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(vm: MainViewModel = viewModel()) {
-    val context = LocalContext.current
-    val st by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val loaded by vm.settingsLoaded.collectAsStateWithLifecycle()
     if (!loaded) return
+    ProvideTapFeedback(settings.vibrateOnTap) { MainContent(vm) }
+}
+
+@Composable
+private fun MainContent(vm: MainViewModel) {
+    val context = LocalContext.current
+    val st by vm.state.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.CONTROL) }
     var showDebug by rememberSaveable { mutableStateOf(false) }
     var showConnect by rememberSaveable { mutableStateOf(false) }
@@ -99,69 +108,72 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     BackHandler(showDebug || showConnect) { showDebug = false; showConnect = false }
 
     val needsConnect = st.conn == Conn.IDLE && settings.lastAddress == null
+    val showTabs = permsOk && btOn && !showDebug && !showConnect && !needsConnect
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                title = {
-                    Column {
-                        Text(
-                            if (showDebug) "Debug" else st.name ?: settings.lastName ?: "Rig Remote",
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
-                        )
-                        ConnectionLine(st.conn, st.isMock, st.status?.battery, st.status?.charging == true)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Palette.Bg)
+            // A faint warm glow at the top gives the dark canvas some depth.
+            .background(Brush.radialGradient(listOf(Color(0x1AFF6A3D), Color.Transparent), center = androidx.compose.ui.geometry.Offset(200f, -100f), radius = 1400f)),
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Header(
+                title = if (showDebug) "Debug" else st.name ?: settings.lastName ?: "Rig Remote",
+                conn = st.conn, mock = st.isMock,
+                battery = st.status?.battery, charging = st.status?.charging == true,
+                action = when {
+                    showDebug -> "Close" to { showDebug = false }
+                    st.conn == Conn.IDLE && !needsConnect && !showConnect -> (if (settings.lastAddress != null) "Reconnect" else "Connect") to {
+                        val a = settings.lastAddress
+                        if (a != null) vm.repo.connect(a, settings.lastName) else showConnect = true
                     }
-                },
-                actions = {
-                    if (!showDebug && (st.conn == Conn.IDLE)) {
-                        TextButton(onClick = {
-                            val a = settings.lastAddress
-                            if (a != null) vm.repo.connect(a, settings.lastName) else showConnect = true
-                        }) { Text(if (settings.lastAddress != null) "Reconnect" else "Connect") }
-                    }
-                    if (showDebug) TextButton(onClick = { showDebug = false }) { Text("Close") }
+                    else -> null
                 },
             )
-        },
-        bottomBar = {
-            if (!showDebug && !showConnect && !needsConnect) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    Tab.entries.forEach { t ->
-                        NavigationBarItem(
-                            selected = tab == t, onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = t.label) },
-                            label = { Text(t.label, fontSize = 11.sp) },
-                        )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    !permsOk -> PermissionGate(
+                        onGrant = { permLauncher.launch(BlePermissions.required) },
+                        onMock = { vm.setMockMode(true) },
+                    )
+                    !btOn -> BluetoothOffGate(
+                        onEnable = { runCatching { btLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } },
+                        onMock = { vm.setMockMode(true) },
+                    )
+                    showDebug -> DebugScreen(vm)
+                    showConnect || needsConnect -> ConnectScreen(vm, onDone = { showConnect = false }, onMock = { vm.setMockMode(true) })
+                    else -> Column(Modifier.fillMaxSize()) {
+                        FirmwareBanner(vm, onOpen = { tab = Tab.SETTINGS })
+                        AnimatedContent(
+                            targetState = tab, label = "tab",
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        ) { t ->
+                            when (t) {
+                                Tab.CONTROL -> ControlScreen(vm)
+                                Tab.LIGHTS -> LightsScreen(vm)
+                                Tab.PRESETS -> PresetsScreen(vm)
+                                Tab.HISTORY -> HistoryScreen(vm)
+                                Tab.SETTINGS -> SettingsScreen(vm, onOpenDebug = { showDebug = true }, onScan = { showConnect = true })
+                            }
+                        }
                     }
                 }
             }
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when {
-                !permsOk -> PermissionGate(
-                    onGrant = { permLauncher.launch(BlePermissions.required) },
-                    onMock = { vm.setMockMode(true) },
-                )
-                !btOn -> BluetoothOffGate(
-                    onEnable = { runCatching { btLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } },
-                    onMock = { vm.setMockMode(true) },
-                )
-                showDebug -> DebugScreen(vm)
-                showConnect || needsConnect -> ConnectScreen(vm, onDone = { showConnect = false }, onMock = { vm.setMockMode(true) })
-                else -> Column(Modifier.fillMaxSize()) {
-                    FirmwareBanner(vm, onOpen = { tab = Tab.SETTINGS })
-                    when (tab) {
-                        Tab.CONTROL -> ControlScreen(vm)
-                        Tab.LIGHTS -> LightsScreen(vm)
-                        Tab.PRESETS -> PresetsScreen(vm)
-                        Tab.HISTORY -> HistoryScreen(vm)
-                        Tab.SETTINGS -> SettingsScreen(vm, onOpenDebug = { showDebug = true }, onScan = { showConnect = true })
-                    }
-                }
-            }
+        }
+
+        if (showTabs) {
+            TabBar(tab, onSelect = { tab = it }, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        SnackbarHost(
+            snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (showTabs) 92.dp else 16.dp),
+        ) { data ->
+            Snackbar(
+                data, shape = RoundedCornerShape(16.dp),
+                containerColor = Palette.Surface3, contentColor = Palette.TextHi,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
     }
 
@@ -169,43 +181,134 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     st.confirm?.let { req ->
         AlertDialog(
             onDismissRequest = { vm.repo.answerConfirm(false) },
+            containerColor = Palette.Surface2,
             title = { Text("Send to rig?") },
             text = {
                 Column {
-                    Text(req.label, fontWeight = FontWeight.SemiBold)
+                    Text(req.label, style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.size(8.dp))
-                    Text(req.hex, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    Text(req.hex, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Palette.TextMid)
                 }
             },
-            confirmButton = { Button(onClick = { vm.repo.answerConfirm(true) }) { Text("Send") } },
-            dismissButton = { TextButton(onClick = { vm.repo.answerConfirm(false) }) { Text("Don't send") } },
+            confirmButton = { RigButton("Send", { vm.repo.answerConfirm(true) }, kind = ButtonKind.Primary) },
+            dismissButton = { RigButton("Don't send", { vm.repo.answerConfirm(false) }, kind = ButtonKind.Ghost) },
         )
     }
 }
 
 @Composable
-private fun ConnectionLine(conn: Conn, mock: Boolean, battery: Int?, charging: Boolean) {
-    val (text, color) = when (conn) {
-        Conn.CONNECTED -> "Connected" to Ok
-        Conn.CONNECTING -> "Connecting…" to Warn
-        Conn.RECONNECTING -> "Reconnecting…" to Warn
-        Conn.IDLE -> "Not connected" to MaterialTheme.colorScheme.onSurfaceVariant
+private fun Header(title: String, conn: Conn, mock: Boolean, battery: Int?, charging: Boolean, action: Pair<String, () -> Unit>?) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ConnectionPill(conn)
+                if (mock) {
+                    Spacer(Modifier.width(6.dp))
+                    Pill("Mock", Palette.Cool, dot = false)
+                }
+            }
+        }
+        if (conn == Conn.CONNECTED && battery != null) BatteryChip(battery, charging)
+        if (action != null) RigButton(action.first, action.second, kind = ButtonKind.Ghost, height = 40.dp)
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (conn == Conn.CONNECTING || conn == Conn.RECONNECTING) {
+}
+
+@Composable
+private fun ConnectionPill(conn: Conn) {
+    val (text, color) = when (conn) {
+        Conn.CONNECTED -> "Connected" to Palette.Ok
+        Conn.CONNECTING -> "Connecting…" to Palette.Warn
+        Conn.RECONNECTING -> "Reconnecting…" to Palette.Warn
+        Conn.IDLE -> "Not connected" to Palette.TextMid
+    }
+    if (conn == Conn.CONNECTING || conn == Conn.RECONNECTING) {
+        Row(
+            Modifier.clip(CircleShape).background(color.copy(alpha = 0.13f)).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = color)
             Spacer(Modifier.width(6.dp))
+            Text(text, color = color, style = MaterialTheme.typography.labelMedium)
         }
-        Text(text + (if (mock) " · MOCK" else ""), fontSize = 12.sp, color = color)
-        if (conn == Conn.CONNECTED && battery != null) {
-            Text("  ·  $battery%${if (charging) " ⚡" else ""}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Pill(text, color)
+    }
+}
+
+@Composable
+private fun BatteryChip(pct: Int, charging: Boolean) {
+    val color = when {
+        charging -> Palette.Ok
+        pct <= 15 -> Palette.Danger
+        pct <= 30 -> Palette.Warn
+        else -> Palette.TextHi
+    }
+    Row(
+        Modifier.clip(CircleShape).background(Palette.Surface2).border(1.dp, Palette.Hairline, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BatteryGlyph(pct, color, Modifier.size(width = 22.dp, height = 11.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("$pct%", style = Numeric.merge(MaterialTheme.typography.labelLarge), color = Palette.TextHi)
+        if (charging) {
+            Spacer(Modifier.width(2.dp))
+            Icon(RigIcons.Bolt, "Charging", tint = Palette.Ok, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    val tap = rememberTap()
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Palette.Bg.copy(alpha = 0.92f), Palette.Bg)))
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(Palette.Surface2.copy(alpha = 0.96f))
+                .border(1.dp, Palette.HairlineStrong, RoundedCornerShape(26.dp))
+                .padding(6.dp),
+        ) {
+            Tab.entries.forEach { t ->
+                val on = t == selected
+                val tint by animateColorAsState(if (on) Palette.Ember else Palette.TextLo, label = "tabTint")
+                val bg by animateColorAsState(if (on) Palette.Ember.copy(alpha = 0.12f) else Color.Transparent, label = "tabBg")
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(bg)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            if (!on) { tap.tick(); onSelect(t) }
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = if (on) Palette.TextHi else Palette.TextLo)
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun PermissionGate(onGrant: () -> Unit, onMock: () -> Unit) = CenterMessage(
-    title = "Bluetooth permission needed",
+    icon = RigIcons.Bluetooth,
+    title = "Allow Bluetooth",
     body = "Rig Remote talks to your Switch 2 over Bluetooth Low Energy. Android asks for permission to find and connect to nearby devices." +
         if (android.os.Build.VERSION.SDK_INT < 31) " On this Android version that is the Location permission. Location is never used for anything else." else "",
     primary = "Grant permission" to onGrant,
@@ -214,6 +317,7 @@ private fun PermissionGate(onGrant: () -> Unit, onMock: () -> Unit) = CenterMess
 
 @Composable
 private fun BluetoothOffGate(onEnable: () -> Unit, onMock: () -> Unit) = CenterMessage(
+    icon = RigIcons.Bluetooth,
     title = "Bluetooth is off",
     body = "Turn Bluetooth on to connect to your rig.",
     primary = "Turn on Bluetooth" to onEnable,
@@ -221,20 +325,35 @@ private fun BluetoothOffGate(onEnable: () -> Unit, onMock: () -> Unit) = CenterM
 )
 
 @Composable
-fun CenterMessage(title: String, body: String, primary: Pair<String, () -> Unit>, secondary: Pair<String, () -> Unit>? = null) {
+fun CenterMessage(
+    title: String,
+    body: String,
+    primary: Pair<String, () -> Unit>,
+    secondary: Pair<String, () -> Unit>? = null,
+    icon: ImageVector? = null,
+) {
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.size(12.dp))
-        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.size(24.dp))
-        Button(onClick = primary.second, modifier = Modifier.fillMaxWidth()) { Text(primary.first) }
+        if (icon != null) {
+            Box(
+                Modifier.size(84.dp).clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Palette.Ember.copy(alpha = 0.28f), Palette.Ember.copy(alpha = 0.04f))))
+                    .border(1.dp, Palette.Ember.copy(alpha = 0.3f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = Palette.EmberLight, modifier = Modifier.size(36.dp)) }
+            Spacer(Modifier.height(24.dp))
+        }
+        Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.size(10.dp))
+        Text(body, color = Palette.TextMid, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.size(28.dp))
+        RigButton(primary.first, primary.second, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, height = 54.dp)
         if (secondary != null) {
-            Spacer(Modifier.size(8.dp))
-            OutlinedButton(onClick = secondary.second, modifier = Modifier.fillMaxWidth()) { Text(secondary.first) }
+            Spacer(Modifier.size(10.dp))
+            RigButton(secondary.first, secondary.second, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, height = 54.dp)
         }
     }
 }
@@ -244,11 +363,22 @@ private fun FirmwareBanner(vm: MainViewModel, onOpen: () -> Unit) {
     val v by vm.firmwareAvailable.collectAsStateWithLifecycle()
     val version = v ?: return
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Palette.Cool.copy(alpha = 0.10f))
+            .border(1.dp, Palette.Cool.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Firmware $version is available (optional)", fontSize = 13.sp, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.secondary)
-        TextButton(onClick = onOpen) { Text("Details") }
-        TextButton(onClick = { vm.dismissFirmware(version) }) { Text("Hide") }
+        Icon(RigIcons.Download, null, tint = Palette.Cool, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Firmware $version available", style = MaterialTheme.typography.titleSmall)
+            Text("Optional", style = MaterialTheme.typography.bodySmall, color = Palette.TextMid)
+        }
+        RigButton("Details", onOpen, kind = ButtonKind.Ghost, height = 40.dp)
+        RigButton("Hide", { vm.dismissFirmware(version) }, kind = ButtonKind.Ghost, height = 40.dp)
     }
 }
