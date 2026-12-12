@@ -148,6 +148,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenDebug: () -> Unit, onScan: () -> Uni
             }
         }
 
+        BackupSection(vm)
+
         AppUpdateSection(vm)
 
         FirmwareSection(vm)
@@ -386,6 +388,64 @@ private fun AppUpdateSection(vm: MainViewModel) {
                     RigButton("Cancel", { editingToken = false }, kind = ButtonKind.Ghost)
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun BackupSection(vm: MainViewModel) {
+    var note by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<Pair<String, app.rigremote.data.Backup.Summary>?>(null) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) vm.exportBackup(uri) { note = it } }
+    val open = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) vm.readBackup(uri) { r -> r.fold({ pending = it }, { note = it.message ?: "Couldn't read that file" }) }
+    }
+
+    Group("Backup") {
+        SettingRow(
+            "Google account backup",
+            subtitle = "Android saves your presets, names and history with your phone's Google backup and restores them " +
+                "when you reinstall or set up a new phone. Turn it on in the phone's Settings → Google → Backup.",
+            icon = RigIcons.Refresh, iconTint = Palette.Ok,
+        )
+        Divider()
+        SettingRow(
+            "Save a backup file", subtitle = "Pick Google Drive (or any folder) in the next screen",
+            icon = RigIcons.Download, iconTint = Palette.Cool,
+            onClick = { save.launch("RigRemote-backup-${java.time.LocalDate.now()}.json") },
+        ) { Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp)) }
+        Divider()
+        SettingRow(
+            "Restore from a file", subtitle = "Replaces this phone's presets library and history",
+            icon = RigIcons.Copy, iconTint = Palette.Warn,
+            onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+        ) { Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp)) }
+        note?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextMid, modifier = Modifier.padding(bottom = 10.dp))
+        }
+    }
+
+    pending?.let { (json, sum) ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            containerColor = Palette.Surface2,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Restore this backup?", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Text(
+                    "It has ${sum.presets} saved presets, ${sum.names} preset names and ${sum.cycles} logged cycles. " +
+                        "Your current presets library and history on this phone are replaced. Nothing on the rig changes.",
+                    color = Palette.TextMid,
+                )
+            },
+            confirmButton = {
+                RigButton("Restore", { vm.restoreBackup(json) { note = it }; pending = null }, kind = ButtonKind.Primary, haptic = { it.confirm() })
+            },
+            dismissButton = { RigButton("Cancel", { pending = null }, kind = ButtonKind.Ghost) },
         )
     }
 }

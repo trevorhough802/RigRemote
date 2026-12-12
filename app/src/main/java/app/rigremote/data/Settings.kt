@@ -10,10 +10,14 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.store by preferencesDataStore("settings")
+
+/** Kept apart from the settings file so Android's cloud backup can leave it out (see backup_rules.xml). */
+private val Context.secrets by preferencesDataStore("secrets")
 
 data class AppSettings(
     val lastAddress: String? = null,
@@ -93,7 +97,9 @@ class SettingsStore(private val context: Context) {
         val ghToken = stringPreferencesKey("github_token")
     }
 
-    val flow: Flow<AppSettings> = context.store.data.map { p -> p.toSettings() }
+    val flow: Flow<AppSettings> = combine(context.store.data, context.secrets.data) { p, sec ->
+        p.toSettings().copy(githubToken = sec[K.ghToken]?.takeIf { it.isNotBlank() })
+    }
 
     suspend fun current(): AppSettings = flow.first()
 
@@ -123,7 +129,6 @@ class SettingsStore(private val context: Context) {
         vibrateOnCharger = this[K.vibrateCharger] ?: true,
         chargeRates = ChargeEstimator.Rates(this[K.chargeLow], this[K.chargeHigh]),
         autoInstallUpdates = this[K.autoInstall] ?: true,
-        githubToken = this[K.ghToken]?.takeIf { it.isNotBlank() },
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -161,7 +166,11 @@ class SettingsStore(private val context: Context) {
         measured.high?.let { v -> it[K.chargeHigh] = ChargeEstimator.blend(it[K.chargeHigh], v) }
     }
     suspend fun setAutoInstallUpdates(v: Boolean) = context.store.edit { it[K.autoInstall] = v }
-    suspend fun setGithubToken(v: String?) = context.store.edit {
+    suspend fun setChargeRates(r: ChargeEstimator.Rates) = context.store.edit {
+        if (r.low == null) it.remove(K.chargeLow) else it[K.chargeLow] = r.low
+        if (r.high == null) it.remove(K.chargeHigh) else it[K.chargeHigh] = r.high
+    }
+    suspend fun setGithubToken(v: String?) = context.secrets.edit {
         if (v.isNullOrBlank()) it.remove(K.ghToken) else it[K.ghToken] = v.trim()
     }
 }

@@ -62,6 +62,8 @@ interface CycleDao {
     fun usable(): Flow<List<HeatCycle>>
     @Query("DELETE FROM heat_cycles") suspend fun clear()
     @Query("DELETE FROM heat_cycles WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM heat_cycles ORDER BY startedAt") suspend fun all(): List<HeatCycle>
+    @Insert suspend fun insertAll(c: List<HeatCycle>)
 }
 
 @Dao
@@ -72,6 +74,12 @@ interface PresetDao {
 
     @Query("SELECT * FROM slot_names WHERE deviceAddress = :address") fun slotNames(address: String): Flow<List<SlotName>>
     @Upsert suspend fun setSlotName(n: SlotName)
+
+    @Query("SELECT * FROM library_presets") suspend fun allLibrary(): List<LibraryPreset>
+    @Query("SELECT * FROM slot_names") suspend fun allSlotNames(): List<SlotName>
+    @Insert suspend fun insertLibrary(p: List<LibraryPreset>)
+    @Upsert suspend fun upsertSlotNames(n: List<SlotName>)
+    @Query("DELETE FROM library_presets") suspend fun clearLibrary()
 }
 
 @Database(entities = [HeatCycle::class, LibraryPreset::class, SlotName::class], version = 1, exportSchema = false)
