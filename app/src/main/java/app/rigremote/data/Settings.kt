@@ -38,6 +38,10 @@ data class AppSettings(
     val vibrateOnCharger: Boolean = true,
     /** Learned charging rates, percent per minute (below / above 80 %). */
     val chargeRates: ChargeEstimator.Rates = ChargeEstimator.Rates(),
+    /** Install downloaded app updates by themselves when the app is closed. */
+    val autoInstallUpdates: Boolean = true,
+    /** Optional GitHub token, only needed while the repository is private. Stays on this phone. */
+    val githubToken: String? = null,
 )
 
 data class FirmwareInfo(
@@ -85,6 +89,8 @@ class SettingsStore(private val context: Context) {
         val vibrateCharger = booleanPreferencesKey("vibrate_charger")
         val chargeLow = doublePreferencesKey("charge_rate_low")
         val chargeHigh = doublePreferencesKey("charge_rate_high")
+        val autoInstall = booleanPreferencesKey("auto_install_updates")
+        val ghToken = stringPreferencesKey("github_token")
     }
 
     val flow: Flow<AppSettings> = context.store.data.map { p -> p.toSettings() }
@@ -116,6 +122,8 @@ class SettingsStore(private val context: Context) {
         vibrateOnTap = this[K.vibrateTap] ?: true,
         vibrateOnCharger = this[K.vibrateCharger] ?: true,
         chargeRates = ChargeEstimator.Rates(this[K.chargeLow], this[K.chargeHigh]),
+        autoInstallUpdates = this[K.autoInstall] ?: true,
+        githubToken = this[K.ghToken]?.takeIf { it.isNotBlank() },
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -151,5 +159,9 @@ class SettingsStore(private val context: Context) {
     suspend fun learnChargeRates(measured: ChargeEstimator.Rates) = context.store.edit {
         measured.low?.let { v -> it[K.chargeLow] = ChargeEstimator.blend(it[K.chargeLow], v) }
         measured.high?.let { v -> it[K.chargeHigh] = ChargeEstimator.blend(it[K.chargeHigh], v) }
+    }
+    suspend fun setAutoInstallUpdates(v: Boolean) = context.store.edit { it[K.autoInstall] = v }
+    suspend fun setGithubToken(v: String?) = context.store.edit {
+        if (v.isNullOrBlank()) it.remove(K.ghToken) else it[K.ghToken] = v.trim()
     }
 }

@@ -1,0 +1,133 @@
+package app.rigremote
+
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.rigremote.data.SettingsStore
+import app.rigremote.update.AppUpdater
+import app.rigremote.update.ReleaseJson
+import app.rigremote.update.UpdateState
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.InetSocketAddress
+import java.security.MessageDigest
+
+/**
+ * Runs the updater against a local stand-in for GitHub's API: newer build found, downloaded,
+ * checksum-verified; same build means up to date; a bad checksum is rejected; a private repo
+ * without a token reports NoAccess; and the token is never sent to the storage host.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppUpdaterTest {
+    private val apk = ByteArray(300_000) { (it * 31 % 251).toByte() }
+    private val apkSha = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+
+    private lateinit var server: HttpServer
+    private var publishedVersion = 9
+    private var publishedSha = apkSha
+    private var requireToken: String? = null
+    private var authOnStorage: String? = null
+    private val base get() = "http://127.0.0.1:${server.address.port}"
+
+    @Before fun start() {
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        fun authorized(ex: com.sun.net.httpserver.HttpExchange) =
+            requireToken == null || ex.requestHeaders.getFirst("Authorization") == "Bearer $requireToken"
+        server.createContext("/repos/me/rig/releases/tags/latest") { ex ->
+            val body = if (authorized(ex)) """
+                {"tag_name":"latest","assets":[
+                  {"name":"RigRemote-latest.apk","url":"$base/assets/1","size":${apk.size}},
+                  {"name":"version.json","url":"$base/assets/2","size":200}]}
+            """.trimIndent().toByteArray() else null
+            if (body == null) { ex.sendResponseHeaders(404, -1); ex.close(); return@createContext }
+            ex.sendResponseHeaders(200, body.size.toLong()); ex.responseBody.use { it.write(body) }
+        }
+        // Asset URLs redirect to a "storage host" like GitHub does.
+        server.createContext("/assets/") { ex ->
+            if (!authorized(ex)) { ex.sendResponseHeaders(404, -1); ex.close(); return@createContext }
+            val id = ex.requestURI.path.substringAfterLast('/')
+            ex.responseHeaders.add("Location", "$base/storage/$id")
+            ex.sendResponseHeaders(302, -1); ex.close()
+        }
+        server.createContext("/storage/") { ex ->
+            authOnStorage = ex.requestHeaders.getFirst("Authorization")
+            val body = when (ex.requestURI.path.substringAfterLast('/')) {
+                "1" -> apk
+                else -> """{"versionCode":$publishedVersion,"versionName":"0.1.$publishedVersion-debug","sha256":"$publishedSha","notes":"Redesign"}""".toByteArray()
+            }
+            ex.sendResponseHeaders(200, body.size.toLong()); ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+    }
+
+    @After fun stop() = server.stop(0)
+
+    private fun updater(installed: Int) = AppUpdater(
+        ApplicationProvider.getApplicationContext(),
+        SettingsStore(ApplicationProvider.getApplicationContext()),
+        CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        repo = "me/rig", installedVersion = installed, apiBase = base, isOnline = { true },
+    )
+
+    private fun AppUpdater.await(): UpdateState {
+        val end = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < end) {
+            val s = state.value
+            if (s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.Downloading) return s
+            Thread.sleep(20)
+        }
+        error("timed out in ${state.value}")
+    }
+
+    @Test fun newerBuildIsDownloadedAndVerified() {
+        val u = updater(installed = 5)
+        u.check()
+        val s = u.await()
+        assertTrue("$s", s is UpdateState.Ready)
+        s as UpdateState.Ready
+        assertEquals(9, s.release.versionCode)
+        assertEquals("Redesign", s.release.notes)
+    }
+
+    @Test fun sameBuildIsUpToDate() {
+        val u = updater(installed = 9)
+        u.check()
+        assertTrue(u.await() is UpdateState.UpToDate)
+    }
+
+    @Test fun badChecksumIsRejected() {
+        publishedSha = "0".repeat(64)
+        val u = updater(installed = 5)
+        u.check()
+        val s = u.await()
+        assertTrue("$s", s is UpdateState.Failed)
+    }
+
+    @Test fun privateRepoNeedsToken_andTokenStaysOnGitHub() {
+        requireToken = "secret"
+        val u = updater(installed = 5)
+        u.check()
+        assertEquals(UpdateState.NoAccess, u.await())
+
+        runBlocking { SettingsStore(ApplicationProvider.getApplicationContext()).setGithubToken("secret") }
+        u.check()
+        assertTrue(u.await() is UpdateState.Ready)
+        assertNull("token must not follow the redirect", authOnStorage)
+        runBlocking { SettingsStore(ApplicationProvider.getApplicationContext()).setGithubToken(null) }
+    }
+
+    @Test fun parsesReleaseAssets() {
+        val assets = ReleaseJson.assets("""{"assets":[{"name":"a.apk","url":"u1","size":5}]}""")
+        assertEquals(ReleaseJson.Asset("u1", 5), assets["a.apk"])
+        assertTrue(ReleaseJson.assets("{}").isEmpty())
+    }
+}

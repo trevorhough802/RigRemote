@@ -148,6 +148,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenDebug: () -> Unit, onScan: () -> Uni
             }
         }
 
+        AppUpdateSection(vm)
+
         FirmwareSection(vm)
 
         Group("About") {
@@ -309,5 +311,81 @@ private fun Progress(label: String, f: Float) {
         Text(label, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
         LevelBar(f, Palette.EmberHorizontal, Modifier.fillMaxWidth().height(6.dp))
+    }
+}
+
+@Composable
+private fun AppUpdateSection(vm: MainViewModel) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val u by vm.update.collectAsStateWithLifecycle()
+    var editingToken by remember { mutableStateOf(false) }
+    val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+
+    Group("App updates") {
+        val (status, color) = when (val s = u) {
+            app.rigremote.update.UpdateState.Idle -> "Checks automatically when you open the app" to Palette.TextMid
+            app.rigremote.update.UpdateState.Checking -> "Checking…" to Palette.TextMid
+            is app.rigremote.update.UpdateState.UpToDate -> "Up to date · checked ${fmt.format(Date(s.checkedAt))}" to Palette.Ok
+            is app.rigremote.update.UpdateState.Downloading -> "Downloading ${s.release.versionName}… ${s.pct}%" to Palette.Cool
+            is app.rigremote.update.UpdateState.Ready -> "${s.release.versionName} is ready to install" to Palette.Ember
+            is app.rigremote.update.UpdateState.Installing -> "Installing ${s.release.versionName}…" to Palette.Ember
+            is app.rigremote.update.UpdateState.NeedsConfirmation -> "Tap Install to confirm ${s.release.versionName}" to Palette.Ember
+            is app.rigremote.update.UpdateState.NeedsPermission -> "Allow this app to install updates" to Palette.Warn
+            app.rigremote.update.UpdateState.NoAccess -> "Can't read the releases. Add a GitHub token below if the repository is private." to Palette.Warn
+            is app.rigremote.update.UpdateState.Failed -> "Couldn't check: ${s.reason}" to Palette.Danger
+        }
+        SettingRow("Rig Remote ${BuildConfig.VERSION_NAME}", subtitle = status, icon = RigIcons.Sparkle, iconTint = color)
+        Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RigButton(
+                "Check now", { vm.updater.check() }, kind = ButtonKind.Secondary, icon = RigIcons.Refresh, height = 40.dp,
+                enabled = u !is app.rigremote.update.UpdateState.Checking && u !is app.rigremote.update.UpdateState.Downloading,
+            )
+            val installable = u is app.rigremote.update.UpdateState.Ready || u is app.rigremote.update.UpdateState.NeedsConfirmation ||
+                u is app.rigremote.update.UpdateState.NeedsPermission
+            if (installable) RigButton("Install", { vm.updater.install() }, kind = ButtonKind.Primary, icon = RigIcons.Download, height = 40.dp, haptic = { it.confirm() })
+        }
+        Divider()
+        ToggleRow(
+            "Install automatically", settings.autoInstallUpdates,
+            subtitle = "When you close the app and no heat cycle is running. The first update always asks once.",
+        ) { vm.setAutoInstallUpdates(it) }
+        Divider()
+        SettingRow(
+            "GitHub access token",
+            subtitle = if (settings.githubToken != null) "Set · stays on this phone" else "Only needed while the repository is private",
+            onClick = { editingToken = true },
+        ) { Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp)) }
+    }
+
+    if (editingToken) {
+        var token by remember { mutableStateOf(settings.githubToken ?: "") }
+        AlertDialog(
+            onDismissRequest = { editingToken = false },
+            containerColor = Palette.Surface2,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("GitHub access token", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Your repository is private, so the app needs read access to download its own updates. " +
+                            "On GitHub create a fine-grained token for this repository only, with read-only \"Contents\" permission, and paste it here.",
+                        style = MaterialTheme.typography.bodySmall, color = Palette.TextMid,
+                    )
+                    OutlinedTextField(
+                        token, { token = it.trim() }, singleLine = true, label = { Text("Token") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(16.dp), colors = rigFieldColors(), modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Stored only in this app's private storage. Never sent anywhere except GitHub.", style = MaterialTheme.typography.bodySmall, color = Palette.TextLo)
+                }
+            },
+            confirmButton = { RigButton("Save", { vm.setGithubToken(token); editingToken = false }, kind = ButtonKind.Primary) },
+            dismissButton = {
+                Row {
+                    if (settings.githubToken != null) RigButton("Remove", { vm.setGithubToken(null); editingToken = false }, kind = ButtonKind.Ghost)
+                    RigButton("Cancel", { editingToken = false }, kind = ButtonKind.Ghost)
+                }
+            },
+        )
     }
 }

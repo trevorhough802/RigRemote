@@ -87,12 +87,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           # Fixed file name, so the download link never changes:
           # https://github.com/<owner>/<repo>/releases/download/latest/RigRemote-latest.apk
           cp "$(ls *.apk | head -1)" RigRemote-latest.apk
+          # version.json is what the app reads to decide whether to update itself. Its notes are the
+          # commit's first line (for a merged pull request, the pull request's title).
+          jq -n \
+            --argjson code "$GITHUB_RUN_NUMBER" \
+            --arg name "0.1.${GITHUB_RUN_NUMBER}-debug" \
+            --arg sha "$(sha256sum RigRemote-latest.apk | cut -d' ' -f1)" \
+            --arg commit "$GITHUB_SHA" \
+            --arg notes "$(printf '%s\n' "$COMMIT_MESSAGE" | awk 'NR==1 && /^Merge pull request/ {next} NF {print; exit}' | cut -c1-200)" \
+            '{versionCode: $code, versionName: $name, sha256: $sha, commit: $commit, notes: $notes}' > version.json
+          cat version.json
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest RigRemote-latest.apk \
+          gh release create latest RigRemote-latest.apk version.json \
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Latest build (0.1.${GITHUB_RUN_NUMBER})" \

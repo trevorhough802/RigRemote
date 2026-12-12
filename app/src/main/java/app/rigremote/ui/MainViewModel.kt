@@ -45,6 +45,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val ota = firmware.ota
     val fwChecking = firmware.checking
     val chargeEta = c.charge.eta
+    val updater = c.updater
+    val update = c.updater.state
 
     val settings: StateFlow<AppSettings> = settingsStore.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     /** False until the saved settings have been read once, so the UI doesn't flash the wrong screen. */
@@ -137,6 +139,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVibrateOnTap(v: Boolean) = viewModelScope.launch { settingsStore.setVibrateOnTap(v) }
     fun setVibrateOnCharger(v: Boolean) = viewModelScope.launch { settingsStore.setVibrateOnCharger(v) }
+    fun setAutoInstallUpdates(v: Boolean) = viewModelScope.launch { settingsStore.setAutoInstallUpdates(v) }
+    fun setGithubToken(v: String?) = viewModelScope.launch { settingsStore.setGithubToken(v); updater.check() }
     fun setMockMode(v: Boolean) = viewModelScope.launch { settingsStore.setMockMode(v) }
     fun setAutoReconnect(v: Boolean) = viewModelScope.launch { settingsStore.setAutoReconnect(v) }
     fun setWriteLock(v: Boolean) = viewModelScope.launch { settingsStore.setWriteLock(v) }

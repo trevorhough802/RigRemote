@@ -144,6 +144,7 @@ private fun MainContent(vm: MainViewModel) {
                     showDebug -> DebugScreen(vm)
                     showConnect || needsConnect -> ConnectScreen(vm, onDone = { showConnect = false }, onMock = { vm.setMockMode(true) })
                     else -> Column(Modifier.fillMaxSize()) {
+                        AppUpdateBanner(vm)
                         FirmwareBanner(vm, onOpen = { tab = Tab.SETTINGS })
                         AnimatedContent(
                             targetState = tab, label = "tab",
@@ -380,5 +381,39 @@ private fun FirmwareBanner(vm: MainViewModel, onOpen: () -> Unit) {
         }
         RigButton("Details", onOpen, kind = ButtonKind.Ghost, height = 40.dp)
         RigButton("Hide", { vm.dismissFirmware(version) }, kind = ButtonKind.Ghost, height = 40.dp)
+    }
+}
+
+/** Shown once a newer app build from GitHub is downloaded and ready (or needs a tap). */
+@Composable
+private fun AppUpdateBanner(vm: MainViewModel) {
+    val u by vm.update.collectAsStateWithLifecycle()
+    val (release, label) = when (val s = u) {
+        is app.rigremote.update.UpdateState.Ready -> s.release to "Install"
+        is app.rigremote.update.UpdateState.NeedsConfirmation -> s.release to "Install"
+        is app.rigremote.update.UpdateState.NeedsPermission -> s.release to "Allow"
+        is app.rigremote.update.UpdateState.Installing -> s.release to null
+        else -> return
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.horizontalGradient(listOf(Palette.Ember.copy(alpha = 0.16f), Palette.EmberDeep.copy(alpha = 0.10f))))
+            .border(1.dp, Palette.Ember.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(RigIcons.Sparkle, null, tint = Palette.EmberLight, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("App update ${release.versionName}", style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (label == null) "Installing…" else release.notes.ifBlank { "A newer build is ready" },
+                style = MaterialTheme.typography.bodySmall, color = Palette.TextMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (label != null) RigButton(label, { vm.updater.install() }, kind = ButtonKind.Primary, height = 38.dp, haptic = { it.confirm() })
     }
 }

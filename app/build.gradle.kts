@@ -21,6 +21,9 @@ android {
         targetSdk = 37
         versionCode = ciBuild ?: 1
         versionName = "0.1.${ciBuild ?: 0}"
+        // Where the app looks for its own updates (the "latest" release that CI publishes).
+        val repo = System.getenv("GITHUB_REPOSITORY") ?: "trevorhough802/rigremote"
+        buildConfigField("String", "UPDATE_REPO", "\"$repo\"")
     }
 
     signingConfigs {
