@@ -61,6 +61,7 @@ fun PresetsScreen(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
     val names by vm.slotNames.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val unit = st.unit
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     var loading by remember { mutableStateOf<LibraryPreset?>(null) }
@@ -142,6 +143,7 @@ fun PresetsScreen(vm: MainViewModel) {
                 }
             },
             onRenameOnly = if (e.slot != null) { name -> editing = null; vm.renameSlot(e.slot, name) } else null,
+            holdMax = if (settings.allowLongHold) Limits.HOLD_MAX_EXPERIMENTAL else Limits.HOLD_MAX,
         )
     }
 
@@ -251,6 +253,7 @@ private fun PresetEditDialog(
     onDismiss: () -> Unit,
     onSave: (name: String, tempF: Int, hold: Int, profileId: Int) -> Unit,
     onRenameOnly: ((String) -> Unit)?,
+    holdMax: Int = Limits.HOLD_MAX,
 ) {
     var name by remember { mutableStateOf(target.name) }
     val shown = if (unit == TempUnit.F) target.tempF else fToC(target.tempF)
@@ -288,8 +291,8 @@ private fun PresetEditDialog(
                     }
                     Slider(
                         hold, { if (it.toInt() != hold.toInt()) tap.fineTick(); hold = it },
-                        valueRange = Limits.HOLD_MIN.toFloat()..Limits.HOLD_MAX.toFloat(),
-                        steps = Limits.HOLD_MAX - Limits.HOLD_MIN - 1, colors = rigSliderColors(),
+                        valueRange = Limits.HOLD_MIN.toFloat()..holdMax.toFloat(),
+                        steps = holdMax - Limits.HOLD_MIN - 1, colors = rigSliderColors(),
                     )
                 }
                 Eyebrow("Heating profile")

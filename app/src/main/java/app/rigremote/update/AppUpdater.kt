@@ -67,6 +67,8 @@ class AppUpdater(
     private val installedVersion: Int = BuildConfig.VERSION_CODE,
     private val apiBase: String = "https://api.github.com",
     private val isOnline: (() -> Boolean)? = null,
+    /** Debug builds have their own app ID, so they can't take the release APK as an update. */
+    private val enabled: Boolean = !BuildConfig.DEBUG,
 ) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -84,6 +86,10 @@ class AppUpdater(
 
     fun check(userAsked: Boolean = true) {
         if (job?.isActive == true) return
+        if (!enabled) {
+            if (userAsked) _state.value = UpdateState.Failed("Debug builds don't self-update; install the release build")
+            return
+        }
         val s = _state.value
         if (!userAsked && (s is UpdateState.Ready || s is UpdateState.Installing || s is UpdateState.NeedsConfirmation)) return
         if (userAsked) _state.value = UpdateState.Checking

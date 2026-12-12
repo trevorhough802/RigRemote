@@ -44,6 +44,8 @@ data class AppSettings(
     val chargeRates: ChargeEstimator.Rates = ChargeEstimator.Rates(),
     /** Install downloaded app updates by themselves when the app is closed. */
     val autoInstallUpdates: Boolean = true,
+    /** Debug: offer hold times above the official 90 s (experimental, untested on the rig). */
+    val allowLongHold: Boolean = false,
     /** Optional GitHub token, only needed while the repository is private. Stays on this phone. */
     val githubToken: String? = null,
 )
@@ -94,6 +96,7 @@ class SettingsStore(private val context: Context) {
         val chargeLow = doublePreferencesKey("charge_rate_low")
         val chargeHigh = doublePreferencesKey("charge_rate_high")
         val autoInstall = booleanPreferencesKey("auto_install_updates")
+        val longHold = booleanPreferencesKey("allow_long_hold")
         val ghToken = stringPreferencesKey("github_token")
     }
 
@@ -129,6 +132,7 @@ class SettingsStore(private val context: Context) {
         vibrateOnCharger = this[K.vibrateCharger] ?: true,
         chargeRates = ChargeEstimator.Rates(this[K.chargeLow], this[K.chargeHigh]),
         autoInstallUpdates = this[K.autoInstall] ?: true,
+        allowLongHold = this[K.longHold] ?: false,
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -165,6 +169,7 @@ class SettingsStore(private val context: Context) {
         measured.low?.let { v -> it[K.chargeLow] = ChargeEstimator.blend(it[K.chargeLow], v) }
         measured.high?.let { v -> it[K.chargeHigh] = ChargeEstimator.blend(it[K.chargeHigh], v) }
     }
+    suspend fun setAllowLongHold(v: Boolean) = context.store.edit { it[K.longHold] = v }
     suspend fun setAutoInstallUpdates(v: Boolean) = context.store.edit { it[K.autoInstall] = v }
     suspend fun setChargeRates(r: ChargeEstimator.Rates) = context.store.edit {
         if (r.low == null) it.remove(K.chargeLow) else it[K.chargeLow] = r.low

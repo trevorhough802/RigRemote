@@ -140,6 +140,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVibrateOnTap(v: Boolean) = viewModelScope.launch { settingsStore.setVibrateOnTap(v) }
     fun setVibrateOnCharger(v: Boolean) = viewModelScope.launch { settingsStore.setVibrateOnCharger(v) }
+    fun setAllowLongHold(v: Boolean) = viewModelScope.launch { settingsStore.setAllowLongHold(v) }
     fun setAutoInstallUpdates(v: Boolean) = viewModelScope.launch { settingsStore.setAutoInstallUpdates(v) }
     fun setGithubToken(v: String?) = viewModelScope.launch { settingsStore.setGithubToken(v); updater.check() }
     private val backup = Backup(db, settingsStore)

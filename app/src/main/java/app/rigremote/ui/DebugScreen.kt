@@ -75,6 +75,10 @@ fun DebugScreen(vm: MainViewModel) {
                 ToggleRow("Confirm each write", settings.confirmEachWrite) { vm.setConfirmEachWrite(it) }
                 ToggleRow("Send clock sync on connect", settings.clockSyncOnConnect) { vm.setClockSync(it) }
                 ToggleRow("Allow factory/provisioning opcodes (B8/D3/D4)", settings.allowDangerous) { vm.setAllowDangerous(it) }
+                ToggleRow(
+                    "Allow holds up to 120 s (experimental)", settings.allowLongHold,
+                    subtitle = "The official app stops at 90 s. Untested whether the rig accepts more.",
+                ) { vm.setAllowLongHold(it) }
                 var limit by remember { mutableFloatStateOf(settings.shiftLimit.toFloat()) }
                 Text("Live-temp offset limit ±${limit.toInt()}° (official app: 50)", fontSize = 13.sp)
                 Slider(limit, { limit = it }, valueRange = 5f..127f, onValueChangeFinished = { vm.setShiftLimit(limit.toInt()) })

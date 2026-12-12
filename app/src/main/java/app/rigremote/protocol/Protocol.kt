@@ -77,6 +77,12 @@ object Limits {
     const val TEMP_MAX_C = 343
     const val HOLD_MIN = 10
     const val HOLD_MAX = 90
+    /**
+     * UNCONFIRMED: the hold time is a 2-byte value, so the message can carry more than the official
+     * app's 90 s. Whether the rig's firmware accepts, clamps or ignores longer values is untested.
+     * Only offered behind Debug → "Allow holds up to 120 s".
+     */
+    const val HOLD_MAX_EXPERIMENTAL = 120
     const val AUTO_OFF_MIN = 1
     const val AUTO_OFF_MAX = 60
     const val NAME_MAX = 29
@@ -159,7 +165,7 @@ object Commands {
 
     fun presetHold(slot: Int, seconds: Int): ByteArray {
         require(slot in 1..5) { "slot $slot" }
-        require(seconds in Limits.HOLD_MIN..Limits.HOLD_MAX) { "hold $seconds" }
+        require(seconds in Limits.HOLD_MIN..Limits.HOLD_MAX_EXPERIMENTAL) { "hold $seconds" }
         return frame(Op.SET_PRESET_HOLD, slot, hi(seconds), lo(seconds))
     }
 

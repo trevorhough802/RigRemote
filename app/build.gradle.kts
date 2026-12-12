@@ -43,8 +43,14 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
+        // The build people install: R8 shrinks and optimizes the code and drops unused resources,
+        // and it isn't debuggable, so Compose runs at full speed. Signed with the same project
+        // key, so CI builds keep updating each other in place.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -75,7 +75,7 @@ class AppUpdaterTest {
         ApplicationProvider.getApplicationContext(),
         SettingsStore(ApplicationProvider.getApplicationContext()),
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
-        repo = "me/rig", installedVersion = installed, apiBase = base, isOnline = { true },
+        repo = "me/rig", installedVersion = installed, apiBase = base, isOnline = { true }, enabled = true,
     )
 
     private fun AppUpdater.await(): UpdateState {
