@@ -48,7 +48,19 @@ data class AppSettings(
     val allowLongHold: Boolean = false,
     /** Optional GitHub token, only needed while the repository is private. Stays on this phone. */
     val githubToken: String? = null,
-)
+    /** Community: see the leaderboard at all. Turning it off also takes you off it. */
+    val showLeaderboard: Boolean = true,
+    /** Community: be listed on the leaderboard (name + dab count). */
+    val joinLeaderboard: Boolean = true,
+    /** Community: see the live globe at all. Turning it off also takes you off it. */
+    val showGlobe: Boolean = true,
+    /** Community: appear on the globe (rounded location) while a session runs. Off until you choose it. */
+    val joinGlobe: Boolean = false,
+    /** Name shown to others; falls back to the rig's name. */
+    val communityName: String? = null,
+) {
+    val communityVisible get() = showLeaderboard || showGlobe
+}
 
 data class FirmwareInfo(
     val checkedAt: Long = 0,
@@ -98,6 +110,11 @@ class SettingsStore(private val context: Context) {
         val autoInstall = booleanPreferencesKey("auto_install_updates")
         val longHold = booleanPreferencesKey("allow_long_hold")
         val ghToken = stringPreferencesKey("github_token")
+        val showBoard = booleanPreferencesKey("community_show_board")
+        val joinBoard = booleanPreferencesKey("community_join_board")
+        val showGlobe = booleanPreferencesKey("community_show_globe")
+        val joinGlobe = booleanPreferencesKey("community_join_globe")
+        val communityName = stringPreferencesKey("community_name")
     }
 
     val flow: Flow<AppSettings> = combine(context.store.data, context.secrets.data) { p, sec ->
@@ -133,6 +150,12 @@ class SettingsStore(private val context: Context) {
         chargeRates = ChargeEstimator.Rates(this[K.chargeLow], this[K.chargeHigh]),
         autoInstallUpdates = this[K.autoInstall] ?: true,
         allowLongHold = this[K.longHold] ?: false,
+        showLeaderboard = this[K.showBoard] ?: true,
+        // Hidden means not taking part, whatever was stored before.
+        joinLeaderboard = (this[K.showBoard] ?: true) && (this[K.joinBoard] ?: true),
+        showGlobe = this[K.showGlobe] ?: true,
+        joinGlobe = (this[K.showGlobe] ?: true) && (this[K.joinGlobe] ?: false),
+        communityName = this[K.communityName]?.takeIf { it.isNotBlank() },
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -175,7 +198,29 @@ class SettingsStore(private val context: Context) {
         if (r.low == null) it.remove(K.chargeLow) else it[K.chargeLow] = r.low
         if (r.high == null) it.remove(K.chargeHigh) else it[K.chargeHigh] = r.high
     }
+    suspend fun setShowLeaderboard(v: Boolean) = context.store.edit {
+        it[K.showBoard] = v
+        if (!v) it[K.joinBoard] = false
+    }
+    suspend fun setJoinLeaderboard(v: Boolean) = context.store.edit {
+        it[K.joinBoard] = v
+        if (v) it[K.showBoard] = true
+    }
+    suspend fun setShowGlobe(v: Boolean) = context.store.edit {
+        it[K.showGlobe] = v
+        if (!v) it[K.joinGlobe] = false
+    }
+    suspend fun setJoinGlobe(v: Boolean) = context.store.edit {
+        it[K.joinGlobe] = v
+        if (v) it[K.showGlobe] = true
+    }
+    suspend fun setCommunityName(v: String?) = context.store.edit {
+        if (v.isNullOrBlank()) it.remove(K.communityName) else it[K.communityName] = v.trim().take(MAX_COMMUNITY_NAME)
+    }
+
     suspend fun setGithubToken(v: String?) = context.secrets.edit {
         if (v.isNullOrBlank()) it.remove(K.ghToken) else it[K.ghToken] = v.trim()
     }
 }
+
+const val MAX_COMMUNITY_NAME = 20

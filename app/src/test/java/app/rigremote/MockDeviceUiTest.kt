@@ -103,7 +103,7 @@ class MockDeviceUiTest {
         waitText("Start heat cycle")
         waitFor { repo.state.value.analytics != null }
         shot("02_control_idle")
-        assertEquals(1234, repo.state.value.analytics?.totalHeatingCycles)
+        assertEquals(412, repo.state.value.analytics?.totalHeatingCycles)
 
         // ---- charger: plug in → phone vibrates (two taps) and a time-to-full appears; unplug → one buzz
         assertEquals(null, app.haptics.lastPattern)
@@ -179,10 +179,36 @@ class MockDeviceUiTest {
         waitFor(6_000) { runBlocking { app.db.cycles().get(1) != null } }
         shot("09_history")
 
+        // ---- community: leaderboard (preview people + you, from the mock's dab count)
+        rule.onNodeWithText("Social").performClick()
+        waitText("YOUR RANK")
+        waitText("AROUND YOU")
+        waitText("YOU")
+        shot("09b_leaderboard")
+        rule.onNodeWithText("Include me").scroll()
+        shot("09c_leaderboard_around_you")
+        rule.onNodeWithText("Live globe").performClick()
+        waitText("ONLINE NOW")
+        waitFor { rule.onAllNodesWithText("In a session", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(1_500)
+        shot("09d_globe")
+
+        // hiding a section also takes you off it; hiding both removes the tab
+        runBlocking { app.settings.setShowLeaderboard(false) }
+        waitFor { runBlocking { app.settings.current() }.let { !it.joinLeaderboard && !it.showLeaderboard } }
+        waitFor { rule.onAllNodesWithText("Leaderboard").fetchSemanticsNodes().isEmpty() }
+        runBlocking { app.settings.setShowGlobe(false) }
+        waitFor { rule.onAllNodesWithText("Social").fetchSemanticsNodes().isEmpty() }
+        waitText("Start heat cycle") // fell back to the Control tab
+        runBlocking { app.settings.setShowLeaderboard(true); app.settings.setJoinLeaderboard(true); app.settings.setShowGlobe(true) }
+        waitText("Social")
+
         // ---- settings + rename
         rule.onNodeWithText("Settings").performClick()
         waitText("FIRMWARE · OPTIONAL")
         shot("10_settings")
+        rule.onNodeWithText("Show live globe").scroll()
+        shot("10b_settings_community")
         runBlocking { repo.renameDevice("Test Rig 2") }
         waitFor(4_000) { repo.state.value.name == "Test Rig 2" }
 

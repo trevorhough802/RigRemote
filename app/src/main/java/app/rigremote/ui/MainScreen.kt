@@ -68,6 +68,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     LIGHTS("Lights", RigIcons.Light),
     PRESETS("Presets", RigIcons.Presets),
     HISTORY("History", RigIcons.History),
+    SOCIAL("Social", RigIcons.Globe),
     SETTINGS("Settings", RigIcons.Settings),
 }
 
@@ -85,6 +86,7 @@ private fun MainContent(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.CONTROL) }
+    if (tab == Tab.SOCIAL && !settings.communityVisible) tab = Tab.CONTROL
     var showDebug by rememberSaveable { mutableStateOf(false) }
     var showConnect by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -155,6 +157,7 @@ private fun MainContent(vm: MainViewModel) {
                                 Tab.LIGHTS -> LightsScreen(vm)
                                 Tab.PRESETS -> PresetsScreen(vm)
                                 Tab.HISTORY -> HistoryScreen(vm)
+                                Tab.SOCIAL -> CommunityScreen(vm)
                                 Tab.SETTINGS -> SettingsScreen(vm, onOpenDebug = { showDebug = true }, onScan = { showConnect = true })
                             }
                         }
@@ -164,7 +167,8 @@ private fun MainContent(vm: MainViewModel) {
         }
 
         if (showTabs) {
-            TabBar(tab, onSelect = { tab = it }, modifier = Modifier.align(Alignment.BottomCenter))
+            val tabs = Tab.entries.filter { it != Tab.SOCIAL || settings.communityVisible }
+            TabBar(tabs, tab, onSelect = { tab = it }, modifier = Modifier.align(Alignment.BottomCenter))
         }
         SnackbarHost(
             snackbar,
@@ -265,7 +269,7 @@ private fun BatteryChip(pct: Int, charging: Boolean) {
 }
 
 @Composable
-private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val tap = rememberTap()
     Box(
         modifier
@@ -282,7 +286,7 @@ private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = 
                 .border(1.dp, Palette.HairlineStrong, RoundedCornerShape(26.dp))
                 .padding(6.dp),
         ) {
-            Tab.entries.forEach { t ->
+            tabs.forEach { t ->
                 val on = t == selected
                 val tint by animateColorAsState(if (on) Palette.Ember else Palette.TextLo, label = "tabTint")
                 val bg by animateColorAsState(if (on) Palette.Ember.copy(alpha = 0.12f) else Color.Transparent, label = "tabBg")

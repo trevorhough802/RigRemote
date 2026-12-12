@@ -41,6 +41,9 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
             .put("firmwareAutoCheck", s.firmwareAutoCheck)
             .put("vibrateOnTap", s.vibrateOnTap).put("vibrateOnCharger", s.vibrateOnCharger)
             .put("autoInstallUpdates", s.autoInstallUpdates)
+            .put("showLeaderboard", s.showLeaderboard).put("joinLeaderboard", s.joinLeaderboard)
+            .put("showGlobe", s.showGlobe).put("joinGlobe", s.joinGlobe)
+            .putOpt("communityName", s.communityName)
             .putOpt("chargeRateLow", s.chargeRates.low).putOpt("chargeRateHigh", s.chargeRates.high))
         return root.toString(2)
     }
@@ -91,6 +94,12 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
             if (s.has("vibrateOnTap")) settings.setVibrateOnTap(s.getBoolean("vibrateOnTap"))
             if (s.has("vibrateOnCharger")) settings.setVibrateOnCharger(s.getBoolean("vibrateOnCharger"))
             if (s.has("autoInstallUpdates")) settings.setAutoInstallUpdates(s.getBoolean("autoInstallUpdates"))
+            // "show" before "join": hiding a section also clears its "join".
+            if (s.has("showLeaderboard")) settings.setShowLeaderboard(s.getBoolean("showLeaderboard"))
+            if (s.has("joinLeaderboard")) settings.setJoinLeaderboard(s.getBoolean("joinLeaderboard"))
+            if (s.has("showGlobe")) settings.setShowGlobe(s.getBoolean("showGlobe"))
+            if (s.has("joinGlobe")) settings.setJoinGlobe(s.getBoolean("joinGlobe"))
+            if (s.has("communityName")) settings.setCommunityName(s.getString("communityName"))
             settings.setChargeRates(ChargeEstimator.Rates(s.optDoubleOrNull("chargeRateLow"), s.optDoubleOrNull("chargeRateHigh")))
         }
         return Summary(library.size, names.size, cycles.size)
