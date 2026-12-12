@@ -144,6 +144,9 @@ class RigRepository(
 
     private fun toast(msg: String) { _messages.tryEmit(msg) }
 
+    /** Shows a short message in the app (snackbar). */
+    fun notify(msg: String) = toast(msg)
+
     // ------------------------------------------------------------------ connection
 
     private suspend fun switchTransport(useMock: Boolean) {
@@ -554,7 +557,7 @@ class RigRepository(
     suspend fun savePresetToDevice(slot: Int, tempF: Int, holdSeconds: Int, profile: HeatingProfile): Boolean {
         require(slot in 1..5)
         val t = tempF.coerceIn(Limits.TEMP_MIN_F, Limits.TEMP_MAX_F)
-        val h = holdSeconds.coerceIn(Limits.HOLD_MIN, Limits.HOLD_MAX)
+        val h = holdSeconds.coerceIn(Limits.HOLD_MIN, if (cfg.allowLongHold) Limits.HOLD_MAX_EXPERIMENTAL else Limits.HOLD_MAX)
         // Writing a slot that has a pending live override replaces what we would restore.
         cfg.pendingRestore?.takeIf { it.slot == slot }?.let { settings.setPendingRestore(null); cfg = cfg.copy(pendingRestore = null) }
         if (!send(Commands.presetTemp(slot, t, fToC(t)), "Preset $slot temp $t°F")) return false

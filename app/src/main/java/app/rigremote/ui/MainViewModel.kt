@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.rigremote.RigApp
 import app.rigremote.ble.FoundDevice
 import app.rigremote.data.AppSettings
+import app.rigremote.data.Backup
 import app.rigremote.data.BatteryEstimator
 import app.rigremote.data.Estimate
 import app.rigremote.data.HeatCycle
@@ -44,6 +45,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val messages = repo.messages
     val ota = firmware.ota
     val fwChecking = firmware.checking
+    val chargeEta = c.charge.eta
+    val updater = c.updater
+    val update = c.updater.state
 
     val settings: StateFlow<AppSettings> = settingsStore.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     /** False until the saved settings have been read once, so the UI doesn't flash the wrong screen. */
@@ -133,6 +137,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteCycle(id: Long) = viewModelScope.launch { db.cycles().delete(id) }
     fun checkFirmware(onResult: (String) -> Unit) = viewModelScope.launch { onResult(firmware.checkNow(force = true)) }
     fun dismissFirmware(v: String) = viewModelScope.launch { settingsStore.dismissFirmware(v) }
+
+    fun setVibrateOnTap(v: Boolean) = viewModelScope.launch { settingsStore.setVibrateOnTap(v) }
+    fun setVibrateOnCharger(v: Boolean) = viewModelScope.launch { settingsStore.setVibrateOnCharger(v) }
+    fun setAllowLongHold(v: Boolean) = viewModelScope.launch { settingsStore.setAllowLongHold(v) }
+    fun setAutoInstallUpdates(v: Boolean) = viewModelScope.launch { settingsStore.setAutoInstallUpdates(v) }
+    fun setGithubToken(v: String?) = viewModelScope.launch { settingsStore.setGithubToken(v); updater.check() }
+    private val backup = Backup(db, settingsStore)
+    private val resolver = c.contentResolver
+
+    /** Writes a backup to a file the user picked (Google Drive, Downloads, …). */
+    fun exportBackup(uri: android.net.Uri, onDone: (String) -> Unit) = viewModelScope.launch {
+        val msg = runCatching {
+            val json = backup.export()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                resolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
+            }
+            "Backup saved"
+        }.getOrElse { "Couldn't save the backup: ${it.message}" }
+        onDone(msg)
+    }
+
+    /** Reads a backup file; returns its text and a summary for the confirmation dialog. */
+    fun readBackup(uri: android.net.Uri, onRead: (Result<Pair<String, Backup.Summary>>) -> Unit) = viewModelScope.launch {
+        onRead(runCatching {
+            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                resolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            }
+            json to backup.summarize(json)
+        })
+    }
+
+    fun restoreBackup(json: String, onDone: (String) -> Unit) = viewModelScope.launch {
+        onDone(runCatching { backup.restore(json) }.fold(
+            { "Restored ${it.presets} presets, ${it.names} names and ${it.cycles} cycles" },
+            { "Couldn't restore: ${it.message}" },
+        ))
+    }
 
     fun setMockMode(v: Boolean) = viewModelScope.launch { settingsStore.setMockMode(v) }
     fun setAutoReconnect(v: Boolean) = viewModelScope.launch { settingsStore.setAutoReconnect(v) }

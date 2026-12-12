@@ -234,6 +234,11 @@ Important caveats:
 ### 6.6 `0xB7` Set preset hold time
 `B7 06 <slot 1–5> <secs hi> <secs lo> B7`, range **10–90 s**
 
+The 90 s cap comes from the official app's input limits. The value itself is two bytes, so the
+message can carry longer holds (e.g. 120 s = `00 78`). **UNCONFIRMED** whether the firmware accepts,
+clamps or rejects values above 90. Rig Remote offers up to 120 s only behind Debug → "Allow holds
+up to 120 s (experimental)", so it can be tested on real hardware.
+
 ### 6.7 `0xBA` / `0xBB` Custom heat curve (only when the profile is Custom = 0xF1)
 Sequence: send `B5 … F1` (set the profile to Custom), wait 250 ms, send BA, wait 250 ms, send BB.
 - `BA 13 <slot> [P1][P2][P3] BA`

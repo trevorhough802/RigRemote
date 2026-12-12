@@ -12,8 +12,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.rigremote.data.ChargeEstimator
 import app.rigremote.device.Conn
 import app.rigremote.protocol.frame
 import app.rigremote.firmware.OtaState
@@ -29,7 +31,8 @@ import java.io.File
 
 /**
  * End-to-end run of the real app against the mock rig: connect, heat, live temperature
- * (offset and beyond-range override + restore), lights, presets, history and debug.
+ * (offset and beyond-range override + restore), charger alerts and time-to-full, lights, presets,
+ * history and debug.
  * Saves screenshots to app/build/screenshots/.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -76,6 +79,10 @@ class MockDeviceUiTest {
         throw AssertionError("Timed out after ${timeout}ms")
     }
 
+    /** Triggers the item's own click action, so a floating bar over it can't intercept the tap. */
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.tap() =
+        performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
     /** Scrolling needs clock frames; switch auto-advance on just for the scroll. */
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.scroll() = also {
         rule.mainClock.autoAdvance = true
@@ -98,15 +105,28 @@ class MockDeviceUiTest {
         shot("02_control_idle")
         assertEquals(1234, repo.state.value.analytics?.totalHeatingCycles)
 
+        // ---- charger: plug in → phone vibrates (two taps) and a time-to-full appears; unplug → one buzz
+        assertEquals(null, app.haptics.lastPattern)
+        repo.mock.charging = true
+        waitFor(5_000) { app.haptics.lastPattern == "plugged" }
+        waitText("Charging started")
+        waitFor(20_000) { app.charge.eta.value is ChargeEstimator.Eta.Minutes }
+        rule.onNodeWithText("CYCLES LEFT", substring = true).scroll()
+        shot("02b_control_charging")
+        repo.mock.charging = false
+        waitFor(5_000) { app.haptics.lastPattern == "unplugged" }
+        waitFor(3_000) { app.charge.eta.value == ChargeEstimator.Eta.NotCharging }
+        assertTrue("charge rate learned", runBlocking { app.settings.current().chargeRates.high != null }) // mock starts at 87 %: upper band
+
         // ---- start a heat cycle
-        rule.onNodeWithText("Start heat cycle").performClick()
+        rule.onNodeWithText("Start heat cycle").scroll().tap()
         waitFor { repo.state.value.status?.sessionActive == true }
         waitText("Heating")
         val presetF = repo.state.value.presets[1]!!.tempF
         assertEquals(450, presetF)
 
         // +5 twice → offset +10
-        rule.onNodeWithText("+5").scroll().performClick()
+        rule.onNodeWithText("+5").scroll().tap()
         rule.onNodeWithText("+5").performClick()
         waitFor(5_000) { repo.state.value.status?.tempShift == 10 && repo.state.value.pendingLiveTargetF == null }
         waitText("460°F")
@@ -134,11 +154,11 @@ class MockDeviceUiTest {
         // ---- lights
         rule.onNodeWithText("Lights").performClick()
         waitText("Brightness")
-        rule.onNodeWithText("Purple Haze").scroll().performClick()
+        rule.onNodeWithText("Purple Haze").scroll().tap()
         waitFor(4_000) { repo.state.value.status?.lightMode == 11 }
         rule.onNodeWithText("Brightness", substring = true).scroll()
         shot("06_lights")
-        rule.onNodeWithText("Poinsettia").scroll().performClick()
+        rule.onNodeWithText("Poinsettia").scroll().tap()
         waitFor(4_000) { repo.state.value.status?.lightMode == 34 }
         shot("07_lights_holiday")
 
@@ -161,13 +181,13 @@ class MockDeviceUiTest {
 
         // ---- settings + rename
         rule.onNodeWithText("Settings").performClick()
-        waitText("Firmware (optional)")
+        waitText("FIRMWARE · OPTIONAL")
         shot("10_settings")
         runBlocking { repo.renameDevice("Test Rig 2") }
         waitFor(4_000) { repo.state.value.name == "Test Rig 2" }
 
         // ---- debug
-        rule.onNodeWithText("Open debug tools").scroll().performClick()
+        rule.onNodeWithText("Open debug tools").scroll().tap()
         waitText("Raw hex")
         rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("B2 04 FF B2")
         rule.onNodeWithText("Send").performClick()

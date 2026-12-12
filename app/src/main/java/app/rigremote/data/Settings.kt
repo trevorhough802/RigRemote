@@ -3,16 +3,21 @@ package app.rigremote.data
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.store by preferencesDataStore("settings")
+
+/** Kept apart from the settings file so Android's cloud backup can leave it out (see backup_rules.xml). */
+private val Context.secrets by preferencesDataStore("secrets")
 
 data class AppSettings(
     val lastAddress: String? = null,
@@ -31,6 +36,18 @@ data class AppSettings(
     val firmwareAutoCheck: Boolean = true,
     val fw: FirmwareInfo = FirmwareInfo(),
     val pendingRestore: PendingRestore? = null,
+    /** Phone vibration on taps of the main controls. */
+    val vibrateOnTap: Boolean = true,
+    /** Phone vibration when the rig is plugged in or unplugged. */
+    val vibrateOnCharger: Boolean = true,
+    /** Learned charging rates, percent per minute (below / above 80 %). */
+    val chargeRates: ChargeEstimator.Rates = ChargeEstimator.Rates(),
+    /** Install downloaded app updates by themselves when the app is closed. */
+    val autoInstallUpdates: Boolean = true,
+    /** Debug: offer hold times above the official 90 s (experimental, untested on the rig). */
+    val allowLongHold: Boolean = false,
+    /** Optional GitHub token, only needed while the repository is private. Stays on this phone. */
+    val githubToken: String? = null,
 )
 
 data class FirmwareInfo(
@@ -74,9 +91,18 @@ class SettingsStore(private val context: Context) {
         val fwBattery = stringPreferencesKey("fw_battery")
         val fwDismissed = stringPreferencesKey("fw_dismissed")
         val pendingRestore = stringPreferencesKey("pending_restore")
+        val vibrateTap = booleanPreferencesKey("vibrate_tap")
+        val vibrateCharger = booleanPreferencesKey("vibrate_charger")
+        val chargeLow = doublePreferencesKey("charge_rate_low")
+        val chargeHigh = doublePreferencesKey("charge_rate_high")
+        val autoInstall = booleanPreferencesKey("auto_install_updates")
+        val longHold = booleanPreferencesKey("allow_long_hold")
+        val ghToken = stringPreferencesKey("github_token")
     }
 
-    val flow: Flow<AppSettings> = context.store.data.map { p -> p.toSettings() }
+    val flow: Flow<AppSettings> = combine(context.store.data, context.secrets.data) { p, sec ->
+        p.toSettings().copy(githubToken = sec[K.ghToken]?.takeIf { it.isNotBlank() })
+    }
 
     suspend fun current(): AppSettings = flow.first()
 
@@ -102,6 +128,11 @@ class SettingsStore(private val context: Context) {
             dismissedVersion = this[K.fwDismissed],
         ),
         pendingRestore = PendingRestore.decode(this[K.pendingRestore]),
+        vibrateOnTap = this[K.vibrateTap] ?: true,
+        vibrateOnCharger = this[K.vibrateCharger] ?: true,
+        chargeRates = ChargeEstimator.Rates(this[K.chargeLow], this[K.chargeHigh]),
+        autoInstallUpdates = this[K.autoInstall] ?: true,
+        allowLongHold = this[K.longHold] ?: false,
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -130,5 +161,21 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setPendingRestore(r: PendingRestore?) = context.store.edit {
         if (r == null) it.remove(K.pendingRestore) else it[K.pendingRestore] = r.encode()
+    }
+    suspend fun setVibrateOnTap(v: Boolean) = context.store.edit { it[K.vibrateTap] = v }
+    suspend fun setVibrateOnCharger(v: Boolean) = context.store.edit { it[K.vibrateCharger] = v }
+    /** Blends a finished charge's measured rates into the learned ones. */
+    suspend fun learnChargeRates(measured: ChargeEstimator.Rates) = context.store.edit {
+        measured.low?.let { v -> it[K.chargeLow] = ChargeEstimator.blend(it[K.chargeLow], v) }
+        measured.high?.let { v -> it[K.chargeHigh] = ChargeEstimator.blend(it[K.chargeHigh], v) }
+    }
+    suspend fun setAllowLongHold(v: Boolean) = context.store.edit { it[K.longHold] = v }
+    suspend fun setAutoInstallUpdates(v: Boolean) = context.store.edit { it[K.autoInstall] = v }
+    suspend fun setChargeRates(r: ChargeEstimator.Rates) = context.store.edit {
+        if (r.low == null) it.remove(K.chargeLow) else it[K.chargeLow] = r.low
+        if (r.high == null) it.remove(K.chargeHigh) else it[K.chargeHigh] = r.high
+    }
+    suspend fun setGithubToken(v: String?) = context.secrets.edit {
+        if (v.isNullOrBlank()) it.remove(K.ghToken) else it[K.ghToken] = v.trim()
     }
 }

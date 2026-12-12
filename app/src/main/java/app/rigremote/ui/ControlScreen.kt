@@ -1,28 +1,30 @@
 package app.rigremote.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,13 +32,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rigremote.data.ChargeEstimator
 import app.rigremote.data.Estimate
+import app.rigremote.data.formatDuration
 import app.rigremote.device.RigState
 import app.rigremote.protocol.Limits
 import app.rigremote.protocol.TempUnit
@@ -49,145 +57,241 @@ fun ControlScreen(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
     val names by vm.slotNames.collectAsStateWithLifecycle()
     val estimate by vm.estimate.collectAsStateWithLifecycle()
+    val chargeEta by vm.chargeEta.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s = st.status
     val unit = st.unit
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).tabContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (s == null) {
-            Section {
+            Panel {
                 Text(
-                    if (st.connected) "Waiting for the rig to report status…" else "Not connected. Your rig will reconnect automatically when it's nearby and on.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (st.connected) "Waiting for the rig to report status…" else "Not connected. Your rig reconnects automatically when it's nearby and on.",
+                    color = Palette.TextMid, style = MaterialTheme.typography.bodyMedium,
                 )
                 if (st.connected && settings.writeLock && !st.isMock) {
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Write lock is on (Debug). Commands, including the clock sync, are not being sent.",
-                        fontSize = 13.sp, color = Warn,
-                    )
+                    Text("Write lock is on (Debug). Commands, including the clock sync, are not being sent.", style = MaterialTheme.typography.bodySmall, color = Palette.Warn)
                 }
             }
         }
 
-        // ---- big temperature + start/stop
-        Section {
-            val active = s?.sessionActive == true
-            Text(
-                when {
-                    s == null -> "—"
-                    active -> "Heating"
-                    else -> "Ready"
-                },
-                color = if (active) Heat else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold,
-            )
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    s?.liveTemp?.toString() ?: "—", fontSize = 64.sp, fontWeight = FontWeight.Bold,
-                    color = if (active) Heat else MaterialTheme.colorScheme.onSurface,
-                )
-                Text(unitLabel(unit), fontSize = 22.sp, modifier = Modifier.padding(bottom = 12.dp, start = 4.dp))
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 10.dp)) {
-                    val target = vm.repo.liveTargetF(st)
-                    Text("Target ${fmtTemp(target, unit)}", fontSize = 14.sp)
-                    if (active && (s?.sessionSecondsRemaining ?: 0) > 0) {
-                        Text("${s?.sessionSecondsRemaining}s left", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            if (active) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { vm.repo.stopSession() },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        shape = RoundedCornerShape(16.dp),
-                    ) { Text("Stop", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                    FilledTonalButton(
-                        onClick = { vm.repo.extendSession() }, modifier = Modifier.height(56.dp), shape = RoundedCornerShape(16.dp),
-                    ) { Text("Extend") }
-                }
-            } else {
-                Button(
-                    onClick = { vm.repo.startSession() },
-                    enabled = st.connected && s != null,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Heat),
-                    shape = RoundedCornerShape(16.dp),
-                ) { Text("Start heat cycle", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-            }
-        }
-
+        HeroCard(vm, st)
         LiveTempCard(vm, st)
 
         // ---- preset picker
-        Section("Preset") {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column {
+            Eyebrow("Preset", Modifier.padding(start = 4.dp, bottom = 10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tap = rememberTap()
                 for (slot in 1..Limits.PRESET_SLOTS) {
                     val selected = s?.preset == slot
-                    FilterChip(
-                        selected = selected,
-                        onClick = { vm.repo.selectPreset(slot) },
-                        enabled = s != null,
-                        modifier = Modifier.weight(1f),
-                        label = {
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(names[slot] ?: "$slot", maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    vm.repo.savedSlotTempF(slot, st)?.let { if (unit == TempUnit.F) "$it°" else "${fToC(it)}°" } ?: "—",
-                                    fontSize = 11.sp,
-                                )
-                            }
-                        },
-                    )
+                    val border by animateColorAsState(if (selected) Palette.Ember else Palette.Hairline, label = "presetBorder")
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .pressable(enabled = s != null, shape = RoundedCornerShape(18.dp)) { if (!selected) { tap.tick(); vm.repo.selectPreset(slot) } }
+                            .background(
+                                if (selected) Brush.verticalGradient(listOf(Color(0xFF3A1D14), Color(0xFF24140F)))
+                                else Brush.verticalGradient(listOf(Palette.Surface2, Palette.Surface1)),
+                                RoundedCornerShape(18.dp),
+                            )
+                            .border(1.dp, border, RoundedCornerShape(18.dp))
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            names[slot] ?: "$slot", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium, color = if (selected) Palette.EmberLight else Palette.TextMid,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            vm.repo.savedSlotTempF(slot, st)?.let { if (unit == TempUnit.F) "$it°" else "${fToC(it)}°" } ?: "—",
+                            style = Numeric.merge(MaterialTheme.typography.titleMedium), fontWeight = FontWeight.ExtraBold,
+                            color = if (selected) Palette.TextHi else Palette.TextHi.copy(alpha = 0.85f),
+                        )
+                    }
                 }
             }
         }
 
         // ---- stats
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("Battery", s?.battery?.let { "$it%" + if (s.charging) " ⚡" else "" } ?: "—", Modifier.weight(1f))
-            Stat("Total dabs", st.analytics?.totalHeatingCycles?.toString() ?: "—", Modifier.weight(1f))
-        }
-        Section("Cycles left on this charge") {
-            when (val e = estimate) {
-                is Estimate.Ready -> {
-                    Text("~${e.cyclesLeft} cycles", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "at this preset · avg %.1f%% per cycle from %d cycles".format(e.avgDrainPct, e.samples),
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                is Estimate.Learning -> {
-                    Text(
-                        if (e.fallbackCyclesLeft != null) "~${e.fallbackCyclesLeft} cycles (rough)" else "Learning",
-                        fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Learning: ${e.moreNeeded} more cycle${if (e.moreNeeded == 1) "" else "s"} at this temperature needed" +
-                            (e.basis?.let { ". Estimate based on $it." } ?: "."),
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Estimate.Unavailable -> Text(
-                    if (s?.charging == true) "Charging: estimate paused" else "—",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            BatteryCard(s?.battery, s?.charging == true, chargeEta, Modifier.weight(1f))
+            Panel(Modifier.weight(1f)) {
+                Eyebrow("Total dabs")
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    st.analytics?.totalHeatingCycles?.let { "%,d".format(it) } ?: "—",
+                    style = Numeric.merge(MaterialTheme.typography.headlineLarge),
                 )
+                Spacer(Modifier.height(4.dp))
+                Text("lifetime heat cycles", style = MaterialTheme.typography.bodySmall, color = Palette.TextMid)
             }
+        }
+        CyclesLeftCard(estimate, s?.charging == true)
+    }
+}
+
+@Composable
+private fun HeroCard(vm: MainViewModel, st: RigState) {
+    val s = st.status
+    val unit = st.unit
+    val active = s?.sessionActive == true
+    val target = vm.repo.liveTargetF(st)
+    val live = s?.liveTemp
+    val tap = rememberTap()
+
+    Panel(
+        padding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
+        highlight = if (active) Brush.verticalGradient(listOf(Palette.Ember.copy(alpha = 0.55f), Palette.Hairline)) else null,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                s == null -> Pill("Offline", Palette.TextMid)
+                active -> Pill(
+                    if (s.sessionSecondsRemaining > 0) "Heating · ${s.sessionSecondsRemaining}s" else "Heating",
+                    Palette.Ember, icon = RigIcons.FlameSolid,
+                )
+                else -> Pill("Ready", Palette.Ok)
+            }
+            Spacer(Modifier.weight(1f))
+            Icon(RigIcons.Thermometer, null, tint = Palette.TextLo, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Target ${fmtTemp(target, unit)}", style = MaterialTheme.typography.labelLarge, color = Palette.TextMid)
+        }
+        Speedometer(
+            live = live, target = target?.let { if (unit == TempUnit.F) it else fToC(it) }, unit = unit, active = active,
+            modifier = Modifier.fillMaxWidth(0.94f).aspectRatio(1f).align(Alignment.CenterHorizontally),
+        ) {
+            // Digital readout in the open bottom of the dial, like a car's instrument cluster.
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        live?.toString() ?: "—",
+                        style = Numeric.merge(MaterialTheme.typography.displayLarge).copy(fontSize = 54.sp, lineHeight = 56.sp),
+                        color = Palette.TextHi,
+                    )
+                    Text(unitLabel(unit), style = MaterialTheme.typography.titleMedium, color = Palette.TextMid, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+                }
+                Eyebrow(if (active) "Heating" else "Coil temperature", color = if (active) Palette.Ember else Palette.TextLo)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (active) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RigButton(
+                    "Stop", { vm.repo.stopSession() }, Modifier.weight(1f), kind = ButtonKind.Danger,
+                    icon = RigIcons.Power, height = 58.dp, haptic = { it.reject() },
+                )
+                RigButton("Extend", { vm.repo.extendSession() }, kind = ButtonKind.Secondary, icon = RigIcons.Timer, height = 58.dp)
+            }
+        } else {
+            RigButton(
+                "Start heat cycle", { vm.repo.startSession() }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary,
+                icon = RigIcons.FlameSolid, height = 58.dp, enabled = st.connected && s != null, haptic = { it.confirm() },
+            )
         }
     }
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier) {
-    Section(modifier = modifier) {
-        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+private fun BatteryCard(pct: Int?, charging: Boolean, eta: ChargeEstimator.Eta, modifier: Modifier) {
+    val level = when {
+        pct == null -> Palette.TextLo
+        charging -> Palette.Ok
+        pct <= 15 -> Palette.Danger
+        pct <= 30 -> Palette.Warn
+        else -> Palette.Ok
+    }
+    Panel(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Eyebrow("Battery", Modifier.weight(1f))
+            if (charging) Icon(RigIcons.Bolt, "Charging", tint = Palette.Ok, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(pct?.toString() ?: "—", style = Numeric.merge(MaterialTheme.typography.headlineLarge))
+            if (pct != null) Text("%", style = MaterialTheme.typography.titleMedium, color = Palette.TextMid, modifier = Modifier.padding(bottom = 4.dp, start = 1.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        LevelBar(
+            (pct ?: 0) / 100f,
+            Brush.horizontalGradient(listOf(level.copy(alpha = 0.75f), level)),
+            Modifier.fillMaxWidth().height(6.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when (eta) {
+                ChargeEstimator.Eta.Full -> "Fully charged"
+                ChargeEstimator.Eta.Learning -> "Charging · timing it"
+                is ChargeEstimator.Eta.Minutes -> "Full in ~${formatDuration(eta.minutes)}"
+                ChargeEstimator.Eta.NotCharging -> if (charging) "Charging" else "On battery"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (charging) Palette.Ok else Palette.TextMid,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun CyclesLeftCard(estimate: Estimate, charging: Boolean) {
+    Panel {
+        Eyebrow("Cycles left on this charge")
+        Spacer(Modifier.height(10.dp))
+        when (val e = estimate) {
+            is Estimate.Ready -> {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("~${e.cyclesLeft}", style = Numeric.merge(MaterialTheme.typography.headlineLarge))
+                    Text(" cycles", style = MaterialTheme.typography.titleMedium, color = Palette.TextMid, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Text(
+                    "At this preset · avg %.1f%% per cycle from %d cycles".format(e.avgDrainPct, e.samples),
+                    style = MaterialTheme.typography.bodySmall, color = Palette.TextMid,
+                )
+            }
+            is Estimate.Learning -> {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (e.fallbackCyclesLeft != null) "~${e.fallbackCyclesLeft}" else "Learning",
+                        style = Numeric.merge(MaterialTheme.typography.headlineLarge),
+                    )
+                    if (e.fallbackCyclesLeft != null) {
+                        Text(" cycles", style = MaterialTheme.typography.titleMedium, color = Palette.TextMid, modifier = Modifier.padding(bottom = 4.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Pill("Rough", Palette.Warn, dot = false, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                // Progress toward a solid estimate at this temperature.
+                val have = (app.rigremote.data.BatteryEstimator.MIN_SAMPLES - e.moreNeeded).coerceAtLeast(0)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(app.rigremote.data.BatteryEstimator.MIN_SAMPLES) { i ->
+                        Box(
+                            Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp))
+                                .background(if (i < have) Palette.Ember else Palette.Surface3),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Learning: ${e.moreNeeded} more cycle${if (e.moreNeeded == 1) "" else "s"} at this temperature needed" +
+                        (e.basis?.let { ". Estimate based on $it." } ?: "."),
+                    style = MaterialTheme.typography.bodySmall, color = Palette.TextMid,
+                )
+            }
+            Estimate.Unavailable -> Text(
+                if (charging) "Paused while charging" else "—",
+                style = MaterialTheme.typography.titleMedium, color = Palette.TextMid,
+            )
+        }
     }
 }
 
@@ -199,38 +303,53 @@ private fun LiveTempCard(vm: MainViewModel, st: RigState) {
     val targetF = vm.repo.liveTargetF(st)
     val savedF = vm.repo.savedPresetTempF(st)
     var editing by remember { mutableStateOf(false) }
+    val tap = rememberTap()
 
-    Section("Live temperature (this session only)") {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Eyebrow("Live adjust", Modifier.weight(1f))
+            Text("This session only", style = MaterialTheme.typography.bodySmall, color = Palette.TextLo)
+        }
+        Spacer(Modifier.height(14.dp))
         if (!active) {
             Text(
-                "Start a heat cycle to adjust the temperature live. Changes here never alter your saved preset.",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "Start a heat cycle to change the temperature on the fly. Your saved preset is never touched.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextMid,
             )
-            return@Section
+            return@Panel
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StepButton("−5") { targetF?.let { vm.repo.setLiveTarget(step(it, -1, unit)) } }
-            Text(
-                fmtTemp(targetF, unit),
-                fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).clickable { editing = true },
-            )
-            StepButton("+5") { targetF?.let { vm.repo.setLiveTarget(step(it, +1, unit)) } }
+            RoundButton({ targetF?.let { vm.repo.setLiveTarget(step(it, -1, unit)) } }, size = 60.dp, haptic = { it.fineTick() }) {
+                Text("−5", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            }
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).pressable { tap.click(); editing = true }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(fmtTemp(targetF, unit), style = Numeric.merge(MaterialTheme.typography.headlineLarge).copy(fontSize = 36.sp), textAlign = TextAlign.Center)
+                Text("Tap to type", style = MaterialTheme.typography.bodySmall, color = Palette.TextLo)
+            }
+            RoundButton({ targetF?.let { vm.repo.setLiveTarget(step(it, +1, unit)) } }, size = 60.dp, filled = true, haptic = { it.fineTick() }) {
+                Text("+5", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(14.dp))
         val diff = if (targetF != null && savedF != null) targetF - savedF else 0
-        Text(
-            buildString {
-                append("Tap the number to type an exact value. Preset is ${fmtTemp(savedF, unit)}")
-                if (diff != 0) {
-                    val d = if (unit == TempUnit.F) diff else (diff * 5.0 / 9.0).roundToInt()
-                    append(" (${if (d > 0) "+" else ""}$d°)")
-                }
-                append(".")
-                if (vm.repo.overrideActive(st)) append(" Beyond the rig's offset range, so the preset is changed temporarily and restored automatically when this session ends.")
-            },
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Preset ${fmtTemp(savedF, unit)}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMid)
+            if (diff != 0) {
+                val d = if (unit == TempUnit.F) diff else (diff * 5.0 / 9.0).roundToInt()
+                Spacer(Modifier.width(8.dp))
+                Pill("${if (d > 0) "+" else ""}$d°", if (d > 0) Palette.Ember else Palette.Cool, dot = false)
+            }
+        }
+        if (vm.repo.overrideActive(st)) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Beyond the rig's offset range, so the preset is changed temporarily and restored automatically when this session ends.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.TextLo,
+            )
+        }
     }
 
     if (editing) {
@@ -248,11 +367,14 @@ private fun step(currentF: Int, dir: Int, unit: TempUnit): Int =
     if (unit == TempUnit.F) currentF + 5 * dir else cToF(fToC(currentF) + 5 * dir)
 
 @Composable
-private fun StepButton(label: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = Modifier.size(width = 76.dp, height = 56.dp), shape = RoundedCornerShape(16.dp)) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-    }
-}
+fun rigFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Palette.Ember,
+    unfocusedBorderColor = Palette.HairlineStrong,
+    focusedLabelColor = Palette.Ember,
+    cursorColor = Palette.Ember,
+    focusedContainerColor = Palette.Bg,
+    unfocusedContainerColor = Palette.Bg,
+)
 
 @Composable
 fun TempEntryDialog(unit: TempUnit, initial: Int?, onDismiss: () -> Unit, onSet: (Int) -> Unit, title: String = "Set temperature") {
@@ -263,17 +385,22 @@ fun TempEntryDialog(unit: TempUnit, initial: Int?, onDismiss: () -> Unit, onSet:
     val valid = v != null && v in min..max
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        containerColor = Palette.Surface2,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = {
             OutlinedTextField(
                 value = text, onValueChange = { text = it.filter(Char::isDigit).take(3) },
                 label = { Text("$min–$max ${unitLabel(unit)}") },
                 isError = text.isNotEmpty() && !valid,
                 singleLine = true,
+                textStyle = Numeric.merge(MaterialTheme.typography.headlineMedium),
+                shape = RoundedCornerShape(16.dp),
+                colors = rigFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
         },
-        confirmButton = { Button(onClick = { v?.let(onSet) }, enabled = valid) { Text("Set") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { RigButton("Set", { v?.let(onSet) }, kind = ButtonKind.Primary, enabled = valid) },
+        dismissButton = { RigButton("Cancel", onDismiss, kind = ButtonKind.Ghost) },
     )
 }

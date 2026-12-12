@@ -33,8 +33,9 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build APKs
+        # Release = the optimized build people install; debug = for debugging only.
+        run: ./gradlew assembleRelease assembleDebug --stacktrace
 
       - name: Run tests
         run: ./gradlew testDebugUnitTest
@@ -43,14 +44,15 @@ jobs:
         id: apk
         run: |
           name="RigRemote-0.1.${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$name"
+          cp app/build/outputs/apk/release/app-release.apk "$name"
+          cp app/build/outputs/apk/debug/app-debug.apk "RigRemote-0.1.${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}-debug.apk"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.apk.outputs.name }}
-          path: ${{ steps.apk.outputs.name }}
+          path: RigRemote-*.apk
           retention-days: 30
 
       - name: Upload test results and screenshots
@@ -87,15 +89,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           # Fixed file name, so the download link never changes:
           # https://github.com/<owner>/<repo>/releases/download/latest/RigRemote-latest.apk
           cp "$(ls *.apk | head -1)" RigRemote-latest.apk
+          # version.json is what the app reads to decide whether to update itself. Its notes are the
+          # commit's first line (for a merged pull request, the pull request's title).
+          jq -n \
+            --argjson code "$GITHUB_RUN_NUMBER" \
+            --arg name "0.1.${GITHUB_RUN_NUMBER}" \
+            --arg sha "$(sha256sum RigRemote-latest.apk | cut -d' ' -f1)" \
+            --arg commit "$GITHUB_SHA" \
+            --arg notes "$(printf '%s\n' "$COMMIT_MESSAGE" | awk 'NR==1 && /^Merge pull request/ {next} NF {print; exit}' | cut -c1-200)" \
+            '{versionCode: $code, versionName: $name, sha256: $sha, commit: $commit, notes: $notes}' > version.json
+          cat version.json
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest RigRemote-latest.apk \
+          gh release create latest RigRemote-latest.apk version.json \
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Latest build (0.1.${GITHUB_RUN_NUMBER})" \
-            --notes "Automatic debug build of ${GITHUB_SHA::7} on main, built $(date -u '+%Y-%m-%d %H:%M UTC').
+            --notes "Automatic optimized build of ${GITHUB_SHA::7} on main, built $(date -u '+%Y-%m-%d %H:%M UTC').
 
           Install on your phone: download RigRemote-latest.apk and open it. New builds install over the old one and keep your presets and history."

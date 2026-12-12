@@ -21,6 +21,9 @@ android {
         targetSdk = 37
         versionCode = ciBuild ?: 1
         versionName = "0.1.${ciBuild ?: 0}"
+        // Where the app looks for its own updates (the "latest" release that CI publishes).
+        val repo = System.getenv("GITHUB_REPOSITORY") ?: "trevorhough802/rigremote"
+        buildConfigField("String", "UPDATE_REPO", "\"$repo\"")
     }
 
     signingConfigs {
@@ -40,8 +43,14 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
+        // The build people install: R8 shrinks and optimizes the code and drops unused resources,
+        // and it isn't debuggable, so Compose runs at full speed. Signed with the same project
+        // key, so CI builds keep updating each other in place.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
