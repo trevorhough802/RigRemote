@@ -52,8 +52,6 @@ import app.rigremote.protocol.cToF
 import app.rigremote.protocol.fToC
 import kotlin.math.roundToInt
 
-private const val ROOM_F = 70
-
 @Composable
 fun ControlScreen(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
@@ -145,40 +143,47 @@ private fun HeroCard(vm: MainViewModel, st: RigState) {
     val active = s?.sessionActive == true
     val target = vm.repo.liveTargetF(st)
     val live = s?.liveTemp
-    val liveF = live?.let { if (unit == TempUnit.F) it else cToF(it) }
-    val progress = if (liveF != null && target != null && target > ROOM_F) (liveF - ROOM_F).toFloat() / (target - ROOM_F) else 0f
     val tap = rememberTap()
 
     Panel(
         padding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
         highlight = if (active) Brush.verticalGradient(listOf(Palette.Ember.copy(alpha = 0.55f), Palette.Hairline)) else null,
     ) {
-        HeatGauge(progress, active, Modifier.fillMaxWidth(0.86f).aspectRatio(1f).align(Alignment.CenterHorizontally)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                when {
-                    s == null -> Pill("Offline", Palette.TextMid)
-                    active -> Pill(
-                        if (s.sessionSecondsRemaining > 0) "Heating · ${s.sessionSecondsRemaining}s" else "Heating",
-                        Palette.Ember, icon = RigIcons.FlameSolid,
-                    )
-                    else -> Pill("Ready", Palette.Ok)
-                }
-                Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                s == null -> Pill("Offline", Palette.TextMid)
+                active -> Pill(
+                    if (s.sessionSecondsRemaining > 0) "Heating · ${s.sessionSecondsRemaining}s" else "Heating",
+                    Palette.Ember, icon = RigIcons.FlameSolid,
+                )
+                else -> Pill("Ready", Palette.Ok)
+            }
+            Spacer(Modifier.weight(1f))
+            Icon(RigIcons.Thermometer, null, tint = Palette.TextLo, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Target ${fmtTemp(target, unit)}", style = MaterialTheme.typography.labelLarge, color = Palette.TextMid)
+        }
+        Speedometer(
+            live = live, target = target?.let { if (unit == TempUnit.F) it else fToC(it) }, unit = unit, active = active,
+            modifier = Modifier.fillMaxWidth(0.94f).aspectRatio(1f).align(Alignment.CenterHorizontally),
+        ) {
+            // Digital readout in the open bottom of the dial, like a car's instrument cluster.
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
                         live?.toString() ?: "—",
-                        style = Numeric.merge(MaterialTheme.typography.displayLarge).copy(fontSize = 76.sp, lineHeight = 80.sp),
+                        style = Numeric.merge(MaterialTheme.typography.displayLarge).copy(fontSize = 54.sp, lineHeight = 56.sp),
                         color = Palette.TextHi,
                     )
-                    Text(unitLabel(unit), style = MaterialTheme.typography.titleLarge, color = Palette.TextMid, modifier = Modifier.padding(top = 12.dp, start = 2.dp))
+                    Text(unitLabel(unit), style = MaterialTheme.typography.titleMedium, color = Palette.TextMid, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(RigIcons.Thermometer, null, tint = Palette.TextLo, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Target ${fmtTemp(target, unit)}", style = MaterialTheme.typography.labelLarge, color = Palette.TextMid)
-                }
+                Eyebrow(if (active) "Heating" else "Coil temperature", color = if (active) Palette.Ember else Palette.TextLo)
             }
         }
+        Spacer(Modifier.height(14.dp))
         if (active) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RigButton(
