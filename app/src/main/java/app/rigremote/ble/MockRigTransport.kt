@@ -52,7 +52,7 @@ class MockRigTransport : RigTransport {
     private var sessionLeft = 0
     private var heating = false
     private var liveTempF = 75.0
-    private var totalCycles = 1234
+    private var totalCycles = 412
     private var firmware = "SW2-250601 000"
     private val presetF = intArrayOf(450, 450, 500, 550, 600, 640)
     private val presetHold = intArrayOf(30, 30, 30, 45, 30, 20)

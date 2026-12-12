@@ -130,6 +130,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenDebug: () -> Unit, onScan: () -> Uni
             ) { vm.setVibrateOnCharger(it) }
         }
 
+        Group("Community") { CommunitySettings(vm) }
+
         Group("Connection") {
             ToggleRow("Auto-reconnect", settings.autoReconnect, subtitle = "Reconnect to this rig whenever it's nearby", icon = RigIcons.Link, iconTint = Palette.Cool) {
                 vm.setAutoReconnect(it)

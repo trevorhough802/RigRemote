@@ -1,0 +1,2 @@
+World land outlines: Natural Earth (naturalearthdata.com), 1:110m land.
+Public domain. Sampled into the dot grid in res/raw/land_dots.bin.

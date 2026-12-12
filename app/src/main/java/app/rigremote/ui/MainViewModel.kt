@@ -1,5 +1,10 @@
 package app.rigremote.ui
 
+import app.rigremote.community.CommunityService
+import app.rigremote.community.Leaderboard
+import app.rigremote.community.Player
+import app.rigremote.community.PreviewCommunity
+import app.rigremote.community.Ranking
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,6 +60,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val cycles: StateFlow<List<HeatCycle>> = db.cycles().recent().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val usable = db.cycles().usable().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    // ---- community (preview data until there's a server)
+    val community: CommunityService = PreviewCommunity()
+
+    /** The name others would see: your chosen one, else the rig's. */
+    val communityName: StateFlow<String> = combine(settings, state) { s, st -> s.communityName ?: st.name ?: s.lastName ?: "You" }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "You")
+
+    val leaderboard: StateFlow<Leaderboard?> = combine(settings, state, communityName) { s, st, name ->
+        if (!s.showLeaderboard) return@combine null
+        val dabs = st.analytics?.totalHeatingCycles
+        val you = if (s.joinLeaderboard && dabs != null) Player("you", name, dabs, isYou = true) else null
+        Ranking.build(community.players(), you)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setShowLeaderboard(v: Boolean) = viewModelScope.launch { settingsStore.setShowLeaderboard(v) }
+    fun setJoinLeaderboard(v: Boolean) = viewModelScope.launch { settingsStore.setJoinLeaderboard(v) }
+    fun setShowGlobe(v: Boolean) = viewModelScope.launch { settingsStore.setShowGlobe(v) }
+    fun setJoinGlobe(v: Boolean) = viewModelScope.launch { settingsStore.setJoinGlobe(v) }
+    fun setCommunityName(v: String?) = viewModelScope.launch { settingsStore.setCommunityName(v) }
+
     val tempStats: StateFlow<List<TempStat>> = usable.map { BatteryEstimator.stats(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
