@@ -13,7 +13,6 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -45,7 +44,6 @@ class Cloud(private val context: Context) {
                 .setApiKey(BuildConfig.FB_API_KEY)
                 .setApplicationId(BuildConfig.FB_APP_ID)
                 .setProjectId(BuildConfig.FB_PROJECT_ID)
-                .setDatabaseUrl(BuildConfig.FB_DB_URL)
                 .setGcmSenderId(BuildConfig.FB_SENDER_ID)
                 .build(),
         )
@@ -58,7 +56,6 @@ class Cloud(private val context: Context) {
 
     private val auth: FirebaseAuth? = app?.let { FirebaseAuth.getInstance(it) }
     val firestore: FirebaseFirestore? by lazy { app?.let { FirebaseFirestore.getInstance(it) } }
-    val database: FirebaseDatabase? by lazy { app?.let { FirebaseDatabase.getInstance(it) } }
 
     private val _user = MutableStateFlow(auth?.currentUser?.let { CloudUser(it.uid, it.displayName, it.email) })
     val user: StateFlow<CloudUser?> = _user.asStateFlow()

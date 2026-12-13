@@ -11,9 +11,10 @@ import app.rigremote.data.Backup
 import app.rigremote.data.SettingsStore
 import app.rigremote.device.Conn
 import app.rigremote.device.RigRepository
-import com.google.firebase.database.ServerValue
 import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -61,27 +62,27 @@ class CommunitySync(
             }
         }
 
-        // Globe presence: only while signed in, opted in and connected to the rig.
+        // Globe presence: only while signed in, opted in and connected to the rig. Refreshed every
+        // minute so that others can tell a live phone from one that vanished without saying goodbye.
         scope.launch {
             var lastUid: String? = null
             combine(cloud.user, settings.flow, repo.state) { user, s, st ->
                 if (user == null || !s.joinGlobe || st.conn != Conn.CONNECTED) null else Here(user.uid, st.sessionActive)
-            }.distinctUntilChanged().collect { here ->
-                val root = cloud.database?.getReference(FirebaseCommunity.PRESENCE) ?: return@collect
-                runCatching {
-                    if (here == null) {
-                        lastUid?.let { root.child(it).removeValue().await() }
-                        lastUid = null
-                    } else {
-                        val node = root.child(here.uid)
-                        node.onDisconnect().removeValue().await()
-                        val v = HashMap<String, Any>()
-                        v["s"] = here.session
-                        v["t"] = ServerValue.TIMESTAMP
-                        roughLocation()?.let { (lat, lon) -> v["lat"] = lat; v["lon"] = lon }
-                        node.setValue(v).await()
-                        lastUid = here.uid
-                    }
+            }.distinctUntilChanged().collectLatest { here ->
+                val col = cloud.firestore?.collection(FirebaseCommunity.PRESENCE) ?: return@collectLatest
+                if (here == null) {
+                    lastUid?.let { uid -> runCatching { col.document(uid).delete().await() } }
+                    lastUid = null
+                    return@collectLatest
+                }
+                lastUid = here.uid
+                while (true) {
+                    val v = HashMap<String, Any>()
+                    v["s"] = here.session
+                    v["t"] = FieldValue.serverTimestamp()
+                    roughLocation()?.let { (lat, lon) -> v["lat"] = lat; v["lon"] = lon }
+                    runCatching { col.document(here.uid).set(v).await() }
+                    delay(FirebaseCommunity.HEARTBEAT_MS)
                 }
             }
         }

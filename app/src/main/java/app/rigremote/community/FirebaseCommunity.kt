@@ -1,15 +1,15 @@
 package app.rigremote.community
 
 import app.rigremote.cloud.Cloud
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.AggregateSource
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -18,8 +18,9 @@ import kotlinx.coroutines.tasks.await
 /**
  * The real community, on the Firebase project in this build.
  * - Leaderboard: Firestore collection `leaderboard/{uid}` = { name, dabs, updatedAt }.
- * - Globe: Realtime Database `presence/{uid}` = { s: in a session, lat/lon rounded, t }, removed by
- *   the server the moment the phone disconnects.
+ * - Globe: Firestore collection `presence/{uid}` = { s: in a session, lat/lon rounded, t }. Phones
+ *   refresh `t` every minute while connected and delete their entry when they disconnect; an entry
+ *   whose `t` is older than [STALE_MS] (a phone that died or lost signal) is ignored.
  * Reading needs a signed-in account (see the rules in the firebase folder). Writing your own entry is CommunitySync's job.
  */
 class FirebaseCommunity(private val cloud: Cloud) : CommunityService {
@@ -60,34 +61,46 @@ class FirebaseCommunity(private val cloud: Cloud) : CommunityService {
     }
 
     override fun presence(): Flow<Presence> = callbackFlow {
-        val ref = (cloud.database ?: error("not configured")).getReference(PRESENCE)
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snap: DataSnapshot) {
-                var online = 0
-                var inSession = 0
-                val pins = ArrayList<Pin>()
-                for (c in snap.children) {
-                    online++
-                    if (c.child("s").getValue(Boolean::class.java) != true) continue
-                    inSession++
-                    val lat = (c.child("lat").value as? Number)?.toFloat()
-                    val lon = (c.child("lon").value as? Number)?.toFloat()
-                    if (lat != null && lon != null) pins += Pin(c.key ?: continue, lat, lon)
+        val col = (cloud.firestore ?: error("not configured")).collection(PRESENCE)
+        var entries: List<Entry> = emptyList()
+        fun publish() {
+            val cutoff = System.currentTimeMillis() - STALE_MS
+            val live = entries.filter { it.t >= cutoff }
+            val pins = live.filter { it.session }.mapNotNull { e -> if (e.lat != null && e.lon != null) Pin(e.id, e.lat, e.lon) else null }
+            trySend(Presence(live.size, live.count { it.session }, pins))
+        }
+        var reg: ListenerRegistration? = null
+        // The query only fetches recent entries; it is re-made now and then so its cutoff moves along,
+        // and in between a timer drops entries that went quiet.
+        val loop = launch {
+            while (true) {
+                reg?.remove()
+                val since = Timestamp(java.util.Date(System.currentTimeMillis() - STALE_MS))
+                reg = col.whereGreaterThan("t", since).addSnapshotListener { snap, err ->
+                    if (err != null) { close(err); return@addSnapshotListener }
+                    entries = snap?.documents.orEmpty().mapNotNull { d ->
+                        val t = d.getTimestamp("t")?.toDate()?.time ?: return@mapNotNull null
+                        Entry(d.id, d.getBoolean("s") == true, t, d.getDouble("lat")?.toFloat(), d.getDouble("lon")?.toFloat())
+                    }
+                    publish()
                 }
-                trySend(Presence(online, inSession, pins))
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
+                repeat((REQUERY_MS / TICK_MS).toInt()) { delay(TICK_MS); publish() }
             }
         }
-        ref.addValueEventListener(listener)
-        awaitClose { ref.removeEventListener(listener) }
+        awaitClose { loop.cancel(); reg?.remove() }
     }
+
+    private class Entry(val id: String, val session: Boolean, val t: Long, val lat: Float?, val lon: Float?)
 
     companion object {
         const val LEADERBOARD = "leaderboard"
         const val PRESENCE = "presence"
+
+        /** How often a connected phone refreshes its globe entry, and how old an entry may get before it's ignored. */
+        const val HEARTBEAT_MS = 60_000L
+        const val STALE_MS = 3 * HEARTBEAT_MS
+        private const val TICK_MS = 20_000L
+        private const val REQUERY_MS = 10 * 60_000L
         private const val REFRESH_MS = 60_000L
         private const val RETRY_MS = 15_000L
     }

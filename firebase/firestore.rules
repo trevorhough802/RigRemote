@@ -16,6 +16,21 @@ service cloud.firestore {
         && request.resource.data.savedAt == request.time;
     }
 
+    // Globe: anyone signed in can read; you can only write your own pin. `t` is always the server's
+    // clock, so a pin can't claim to be fresher than it is.
+    match /presence/{uid} {
+      allow read: if signedIn();
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['s', 't', 'lat', 'lon'])
+        && request.resource.data.s is bool
+        && request.resource.data.t == request.time
+        && (!('lat' in request.resource.data) || (request.resource.data.lat is number
+            && request.resource.data.lat >= -90 && request.resource.data.lat <= 90))
+        && (!('lon' in request.resource.data) || (request.resource.data.lon is number
+            && request.resource.data.lon >= -180 && request.resource.data.lon <= 180));
+    }
+
     // Leaderboard: anyone signed in can read; you can only write your own entry.
     match /leaderboard/{uid} {
       allow read: if signedIn();
