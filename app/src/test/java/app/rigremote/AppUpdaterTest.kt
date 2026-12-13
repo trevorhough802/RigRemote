@@ -36,6 +36,8 @@ class AppUpdaterTest {
     private var publishedSha = apkSha
     private var requireToken: String? = null
     private var authOnStorage: String? = null
+    private var notModified = 0
+    private var storageHits = 0
     private val base get() = "http://127.0.0.1:${server.address.port}"
 
     @Before fun start() {
@@ -49,6 +51,10 @@ class AppUpdaterTest {
                   {"name":"version.json","url":"$base/assets/2","size":200}]}
             """.trimIndent().toByteArray() else null
             if (body == null) { ex.sendResponseHeaders(404, -1); ex.close(); return@createContext }
+            // Like GitHub: an ETag per version of the release, and 304 when the client already has it.
+            val tag = "\"v$publishedVersion\""
+            if (ex.requestHeaders.getFirst("If-None-Match") == tag) { notModified++; ex.sendResponseHeaders(304, -1); ex.close(); return@createContext }
+            ex.responseHeaders.add("ETag", tag)
             ex.sendResponseHeaders(200, body.size.toLong()); ex.responseBody.use { it.write(body) }
         }
         // Asset URLs redirect to a "storage host" like GitHub does.
@@ -60,6 +66,7 @@ class AppUpdaterTest {
         }
         server.createContext("/storage/") { ex ->
             authOnStorage = ex.requestHeaders.getFirst("Authorization")
+            storageHits++
             val body = when (ex.requestURI.path.substringAfterLast('/')) {
                 "1" -> apk
                 else -> """{"versionCode":$publishedVersion,"versionName":"0.1.$publishedVersion-debug","sha256":"$publishedSha","notes":"Redesign"}""".toByteArray()
@@ -123,6 +130,27 @@ class AppUpdaterTest {
         assertTrue(u.await() is UpdateState.Ready)
         assertNull("token must not follow the redirect", authOnStorage)
         runBlocking { SettingsStore(ApplicationProvider.getApplicationContext()).setGithubToken(null) }
+    }
+
+    /** Checking every minute must stay cheap: an unchanged release is one 304 and nothing else. */
+    @Test fun repeatChecksUseNotModifiedUntilANewBuildAppears() {
+        val u = updater(installed = 9)
+        u.check()
+        assertTrue(u.await() is UpdateState.UpToDate)
+        val hits = storageHits
+        repeat(3) {
+            u.check()
+            Thread.sleep(300)
+            assertTrue(u.await() is UpdateState.UpToDate)
+        }
+        assertEquals(3, notModified)
+        assertEquals("nothing downloaded for an unchanged release", hits, storageHits)
+
+        publishedVersion = 10 // a push to main publishes a new build
+        u.check()
+        val s = u.await()
+        assertTrue("$s", s is UpdateState.Ready)
+        assertEquals(10, (s as UpdateState.Ready).release.versionCode)
     }
 
     @Test fun parsesReleaseAssets() {

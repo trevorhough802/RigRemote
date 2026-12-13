@@ -14,6 +14,7 @@ import app.rigremote.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,11 +79,24 @@ class AppUpdater(
     private val dir get() = File(context.cacheDir, "updates").apply { mkdirs() }
     private fun apkFile(r: AppRelease) = File(dir, "RigRemote-${r.versionCode}.apk")
 
-    /** Background check, at most every 15 minutes. */
-    fun checkIfDue() {
-        if (System.currentTimeMillis() - lastCheck < CHECK_EVERY_MS) return
-        check(userAsked = false)
+    private var liveJob: Job? = null
+
+    /**
+     * While the app is open, look for a new build every [LIVE_EVERY_MS]. Each look is a conditional
+     * request: when nothing changed GitHub answers "304 Not Modified" with no body, which is tiny
+     * and doesn't use up the API allowance.
+     */
+    fun startLive() {
+        if (liveJob?.isActive == true || !enabled) return
+        liveJob = scope.launch {
+            while (true) {
+                check(userAsked = false)
+                delay(LIVE_EVERY_MS)
+            }
+        }
     }
+
+    fun stopLive() { liveJob?.cancel(); liveJob = null }
 
     fun check(userAsked: Boolean = true) {
         if (job?.isActive == true) return
@@ -93,26 +107,43 @@ class AppUpdater(
         val s = _state.value
         if (!userAsked && (s is UpdateState.Ready || s is UpdateState.Installing || s is UpdateState.NeedsConfirmation)) return
         if (userAsked) _state.value = UpdateState.Checking
-        job = scope.launch(Dispatchers.IO) {
-            if (!(isOnline?.invoke() ?: online())) {
-                if (userAsked) _state.value = UpdateState.Failed("You're offline")
-                return@launch
+        job = scope.launch(Dispatchers.IO) { runCheck(userAsked) }
+    }
+
+    /**
+     * For the background worker and the "new build" push: check, download and, when Android allows
+     * it without a prompt, install straight away (never during a heat session). Returns when done.
+     */
+    suspend fun checkAndInstall(sessionActive: Boolean) {
+        if (!enabled) return
+        job?.join()
+        if (_state.value !is UpdateState.Ready) withContext(Dispatchers.IO) { runCheck(userAsked = false) }
+        val r = (_state.value as? UpdateState.Ready)?.release ?: return
+        if (settings.current().autoInstallUpdates && !sessionActive && !foreground && hasInstallPermission() && canInstallSilently()) install(r)
+    }
+
+    private suspend fun runCheck(userAsked: Boolean) {
+        if (!(isOnline?.invoke() ?: online())) {
+            if (userAsked) _state.value = UpdateState.Failed("You're offline")
+            return
+        }
+        lastCheck = System.currentTimeMillis()
+        val token = settings.current().githubToken
+        try {
+            val release = fetchRelease(token)
+            if (release == null || release.versionCode <= installedVersion) {
+                _state.value = UpdateState.UpToDate(System.currentTimeMillis())
+                cleanup(keep = null)
+                return
             }
-            lastCheck = System.currentTimeMillis()
-            val token = settings.current().githubToken
-            try {
-                val release = fetchRelease(token)
-                if (release == null || release.versionCode <= installedVersion) {
-                    _state.value = UpdateState.UpToDate(System.currentTimeMillis())
-                    cleanup(keep = null)
-                    return@launch
-                }
-                download(release, token)
-            } catch (e: NoAccessException) {
-                _state.value = UpdateState.NoAccess
-            } catch (e: Exception) {
-                // A background check fails quietly; a requested one says why.
-                _state.value = if (userAsked) UpdateState.Failed(e.message ?: "Check failed") else UpdateState.Idle
+            download(release, token)
+        } catch (e: NoAccessException) {
+            _state.value = UpdateState.NoAccess
+        } catch (e: Exception) {
+            // A background check fails quietly; a requested one says why.
+            _state.value = if (userAsked) UpdateState.Failed(e.message ?: "Check failed") else when (_state.value) {
+                is UpdateState.Downloading -> UpdateState.Idle
+                else -> _state.value
             }
         }
     }
@@ -247,9 +278,16 @@ class AppUpdater(
 
     private class NoAccessException : IOException("No access to the release")
 
+    // The last answer about the "latest" release, so an unchanged one costs a single 304.
+    @Volatile private var etag: String? = null
+    @Volatile private var cached: AppRelease? = null
+    @Volatile private var cachedToken: String? = null
+
     private fun fetchRelease(token: String?): AppRelease? {
         val c = open("$apiBase/repos/$repo/releases/tags/latest", token, "application/vnd.github+json")
+        if (token == cachedToken) etag?.let { c.setRequestProperty("If-None-Match", it) }
         when (c.responseCode) {
+            304 -> { c.disconnect(); return cached }
             200 -> Unit
             401, 403, 404 -> { c.disconnect(); throw NoAccessException() }
             else -> { c.disconnect(); throw IOException("GitHub answered ${c.responseCode}") }
@@ -259,7 +297,11 @@ class AppUpdater(
         val versionAsset = assets["version.json"] ?: return null
         val apkAsset = assets["RigRemote-latest.apk"] ?: return null
         val versionJson = openAsset(versionAsset.url, token).bufferedReader().use { it.readText() }
-        return ReleaseJson.release(versionJson, apkAsset)
+        return ReleaseJson.release(versionJson, apkAsset).also {
+            cached = it
+            cachedToken = token
+            etag = c.getHeaderField("ETag")
+        }
     }
 
     /** Downloads a release asset. GitHub redirects to a storage host; the token must not follow. */
@@ -307,7 +349,7 @@ class AppUpdater(
     }
 
     companion object {
-        const val CHECK_EVERY_MS = 15 * 60_000L
+        const val LIVE_EVERY_MS = 60_000L
     }
 }
 

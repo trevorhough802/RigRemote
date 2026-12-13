@@ -12,6 +12,7 @@ import app.rigremote.device.PhoneHaptics
 import app.rigremote.device.RigRepository
 import app.rigremote.firmware.FirmwareManager
 import app.rigremote.update.AppUpdater
+import app.rigremote.update.UpdateWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,7 @@ class RigApp : Application() {
         haptics = PhoneHaptics(this)
         charge = ChargeMonitor(repo, settings, haptics, appScope).also { it.start() }
         updater = AppUpdater(this, settings, appScope)
+        if (!BuildConfig.DEBUG) UpdateWorker.schedule(this)
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -45,11 +47,12 @@ class RigApp : Application() {
                 repo.autoConnectIfRemembered()
                 updater.foreground = true
                 updater.onResume()
-                updater.checkIfDue() // background, offline-safe, never blocks the UI
+                updater.startLive() // checks now, then every minute while open; offline-safe, never blocks the UI
             }
             override fun onStop(owner: LifecycleOwner) {
                 repo.foreground = false
                 updater.foreground = false
+                updater.stopLive()
                 // Closing the app is the moment to swap in a ready update, unless a cycle is running.
                 updater.installIfIdle(sessionActive = repo.state.value.sessionActive)
             }
