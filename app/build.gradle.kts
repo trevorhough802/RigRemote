@@ -20,6 +20,7 @@ fun firebaseFor(pkg: String): Map<String, String> {
     val projectId = info["project_id"].toString()
     return mapOf(
         "FB_PROJECT_ID" to projectId,
+        "FB_SENDER_ID" to info["project_number"].toString(),
         "FB_APP_ID" to (client["client_info"] as Map<*, *>)["mobilesdk_app_id"].toString(),
         "FB_API_KEY" to ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"].toString(),
         "FB_DB_URL" to (info["firebase_url"]?.toString() ?: "https://$projectId-default-rtdb.firebaseio.com"),
@@ -27,7 +28,7 @@ fun firebaseFor(pkg: String): Map<String, String> {
     )
 }
 
-val firebaseKeys = listOf("FB_PROJECT_ID", "FB_APP_ID", "FB_API_KEY", "FB_DB_URL", "FB_WEB_CLIENT_ID")
+val firebaseKeys = listOf("FB_SENDER_ID", "FB_PROJECT_ID", "FB_APP_ID", "FB_API_KEY", "FB_DB_URL", "FB_WEB_CLIENT_ID")
 
 plugins {
     alias(libs.plugins.android.application)
@@ -136,9 +137,11 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.database)
+    implementation(libs.firebase.messaging)
     implementation(libs.credentials)
     implementation(libs.credentials.play)
     implementation(libs.googleid)
+    implementation(libs.work.runtime)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

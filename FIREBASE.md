@@ -32,10 +32,26 @@ Everything below fits in Firebase's free Spark plan, and no credit card is neede
 
 On GitHub, open the repository, go into the **app** folder, then **Add file → Upload files**, drop in
 `google-services.json`, and commit to `main`. The automatic build then publishes an app with the
-online features on. (Or send the file to Claude and it will do this step.)
+online features on. (Or send the file to Claude and it will do this step. This file is fine to share; the service-account key in step 3 is not.)
 
 `google-services.json` isn't a password. It names your Firebase project, and the security rules from
 steps 3–4 decide what anyone can do with it. It's normal to commit it.
+
+## 3. Instant app updates (optional, 2 minutes)
+
+The app already checks for a new build every minute while it's open and every 15 minutes while
+it's closed. To have phones update **within seconds of a push**, let the GitHub workflow send a
+"new build" message through Firebase:
+
+1. In Firebase: gear icon → **Project settings → Service accounts → Generate new private key → Generate key**.
+   A `.json` file downloads. **This one is a real secret: don't commit it or paste it in a chat.**
+2. On GitHub: open the repository → **Settings → Secrets and variables → Actions → New repository secret**.
+   Name `FCM_SERVICE_ACCOUNT`; for the value, open the downloaded file in a text editor, copy everything and paste it. **Add secret**.
+3. Delete the downloaded file from your computer.
+
+From the next push to `main` on, each published build sends the message right after it's released.
+The message only says "a new build is out". The phone still downloads the build from GitHub and
+checks its checksum before installing.
 
 ## What's stored, and who can see it
 

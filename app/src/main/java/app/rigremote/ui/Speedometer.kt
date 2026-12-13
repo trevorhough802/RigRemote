@@ -14,7 +14,18 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,7 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import app.rigremote.protocol.TempUnit
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Dial scale for each unit: full range, labelled step, minor step and where the redline starts. */
@@ -57,14 +70,22 @@ fun Speedometer(
     unit: TempUnit,
     active: Boolean,
     modifier: Modifier = Modifier,
+    targetRange: IntRange? = null,
+    onTargetDrag: ((Int?) -> Unit)? = null,
+    onTargetSet: ((Int) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val sc = scaleFor(unit)
     val frac = { v: Int? -> ((v ?: 0).toFloat() / sc.max).coerceIn(0f, 1f) }
+    val tap = rememberTap()
+    // While the marker is being dragged it follows the finger; otherwise it shows [target].
+    var dragValue by remember { mutableStateOf<Int?>(null) }
+    val draggable = onTargetSet != null && targetRange != null && target != null && target > 0
     val needle by animateFloatAsState(
         frac(live), spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow), label = "needle",
     )
-    val targetFrac by animateFloatAsState(frac(target), tween(500), label = "target")
+    val animatedTarget by animateFloatAsState(frac(target), tween(500), label = "target")
+    val targetFrac = dragValue?.let { frac(it) } ?: animatedTarget
     val glow by animateFloatAsState(if (active) 1f else 0f, tween(600), label = "glow")
     val breathe = if (active) {
         rememberInfiniteTransition(label = "breathe").animateFloat(0.7f, 1f, infiniteRepeatable(tween(1300), RepeatMode.Reverse), label = "b").value
@@ -73,7 +94,41 @@ fun Speedometer(
     val measurer = rememberTextMeasurer()
     val labelStyle = remember { TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Palette.TextMid, fontFeatureSettings = "tnum") }
 
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val dragModifier = if (!draggable) Modifier else Modifier
+        .pointerInput(sc, targetRange) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val r = size.width.coerceAtMost(size.height) / 2f
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val marker = polar(c, r * 0.90f + r * 0.045f * 1.8f, angle(frac(dragValue ?: target)))
+                // Only a touch on (or near) the marker starts a drag, so the page still scrolls.
+                if ((down.position - marker).getDistance() > 36.dp.toPx()) return@awaitEachGesture
+                down.consume()
+                var value = target!!
+                dragValue = value
+                onTargetDrag?.invoke(value)
+                tap.tick()
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    ch.consume()
+                    val v = dialValue(ch.position - c, sc.max, targetRange!!)
+                    if (v != value) { value = v; dragValue = v; onTargetDrag?.invoke(v); tap.fineTick() }
+                }
+                dragValue = null
+                onTargetDrag?.invoke(null)
+                if (value != target) { tap.confirm(); onTargetSet!!(value) }
+            }
+        }
+        .semantics {
+            // Accessibility (and tests): adjust the target like a slider.
+            contentDescription = "Target temperature, drag the marker to change"
+            progressBarRangeInfo = ProgressBarRangeInfo(target!!.toFloat(), targetRange!!.first.toFloat()..targetRange.last.toFloat())
+            setProgress { v -> onTargetSet!!(snap(v.roundToInt(), targetRange)); true }
+        }
+
+    Box(modifier.then(dragModifier), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
             val c = center
@@ -136,10 +191,19 @@ fun Speedometer(
             // Target marker: a small triangle just outside the track.
             if (target != null && target > 0) {
                 val a = angle(targetFrac)
+                val grab = dragValue != null
+                val big = if (grab) 1.45f else 1f
+                // A soft halo says "you can grab this"; it brightens while dragging.
+                if (draggable) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Palette.EmberLight.copy(alpha = if (grab) 0.45f else 0.16f), Color.Transparent), polar(c, trackR + ring * 1.8f, a), ring * 3.4f * big),
+                        ring * 3.4f * big, polar(c, trackR + ring * 1.8f, a),
+                    )
+                }
                 val tip = polar(c, trackR + ring * 0.9f, a)
-                val baseL = polar(c, trackR + ring * 2.6f, a - 0.07f)
-                val baseR = polar(c, trackR + ring * 2.6f, a + 0.07f)
-                drawPath(Path().apply { moveTo(tip.x, tip.y); lineTo(baseL.x, baseL.y); lineTo(baseR.x, baseR.y); close() }, Palette.EmberLight)
+                val baseL = polar(c, trackR + ring * (0.9f + 1.7f * big), a - 0.07f * big)
+                val baseR = polar(c, trackR + ring * (0.9f + 1.7f * big), a + 0.07f * big)
+                drawPath(Path().apply { moveTo(tip.x, tip.y); lineTo(baseL.x, baseL.y); lineTo(baseR.x, baseR.y); close() }, if (grab) Color.White else Palette.EmberLight)
             }
 
             // Needle: tapered blade with a soft glow, on a two-tone hub.
@@ -159,6 +223,17 @@ fun Speedometer(
         content()
     }
 }
+
+/** The dial value (snapped to 5°, within [range]) under a point given relative to the dial's centre. */
+internal fun dialValue(fromCentre: Offset, max: Int, range: IntRange): Int {
+    val deg = (Math.toDegrees(atan2(fromCentre.y, fromCentre.x).toDouble()).toFloat() + 360f) % 360f
+    var rel = (deg - START + 360f) % 360f
+    // In the gap at the bottom: snap to whichever end is closer.
+    if (rel > SWEEP) rel = if (rel - SWEEP < (360f - SWEEP) / 2) SWEEP else 0f
+    return snap((rel / SWEEP * max).roundToInt(), range)
+}
+
+internal fun snap(v: Int, range: IntRange): Int = ((v / 5f).roundToInt() * 5).coerceIn(range.first, range.last)
 
 private fun angle(frac: Float): Float = Math.toRadians((START + SWEEP * frac).toDouble()).toFloat()
 

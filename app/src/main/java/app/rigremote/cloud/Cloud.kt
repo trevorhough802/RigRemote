@@ -17,6 +17,7 @@ import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,18 +37,24 @@ class Cloud(private val context: Context) {
     val configured: Boolean = BuildConfig.FB_APP_ID.isNotEmpty() && BuildConfig.FB_API_KEY.isNotEmpty()
     val canSignIn: Boolean get() = configured && BuildConfig.FB_WEB_CLIENT_ID.isNotEmpty()
 
+    // The default app (push messaging only works with that one), set up from the build's settings.
     val app: FirebaseApp? = if (!configured) null else runCatching {
-        FirebaseApp.getApps(context).firstOrNull { it.name == NAME } ?: FirebaseApp.initializeApp(
+        FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME } ?: FirebaseApp.initializeApp(
             context,
             FirebaseOptions.Builder()
                 .setApiKey(BuildConfig.FB_API_KEY)
                 .setApplicationId(BuildConfig.FB_APP_ID)
                 .setProjectId(BuildConfig.FB_PROJECT_ID)
                 .setDatabaseUrl(BuildConfig.FB_DB_URL)
+                .setGcmSenderId(BuildConfig.FB_SENDER_ID)
                 .build(),
-            NAME,
         )
     }.getOrNull()
+
+    init {
+        // "A new build is out" pushes from the GitHub workflow (see UpdatePushService).
+        if (app != null) runCatching { FirebaseMessaging.getInstance().subscribeToTopic(UPDATE_TOPIC) }
+    }
 
     private val auth: FirebaseAuth? = app?.let { FirebaseAuth.getInstance(it) }
     val firestore: FirebaseFirestore? by lazy { app?.let { FirebaseFirestore.getInstance(it) } }
@@ -118,7 +125,8 @@ class Cloud(private val context: Context) {
     private fun gzip(b: ByteArray) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(b) } }.toByteArray()
 
     companion object {
-        private const val NAME = "rigremote"
+        /** Topic the GitHub workflow sends "new build" messages to. */
+        const val UPDATE_TOPIC = "app-updates"
         /** Firestore documents are capped at 1 MiB; leave room for the other fields. */
         const val MAX_BACKUP_BYTES = 1_000_000
     }

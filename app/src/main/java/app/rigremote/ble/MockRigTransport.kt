@@ -53,6 +53,9 @@ class MockRigTransport : RigTransport {
     private var heating = false
     private var liveTempF = 75.0
     private var totalCycles = 412
+
+    /** Test hook: behave like a rig that clamps hold times (null = accept anything). */
+    @Volatile var holdCap: Int? = null
     private var firmware = "SW2-250601 000"
     private val presetF = intArrayOf(450, 450, 500, 550, 600, 640)
     private val presetHold = intArrayOf(30, 30, 30, 45, 30, 20)
@@ -187,7 +190,7 @@ class MockRigTransport : RigTransport {
                 emit(frame(Op.PRESET_TEMP, slot, *u16(presetF[slot]), *u16(fToC(presetF[slot]))))
             }
             Op.SET_PRESET_HOLD -> {
-                val slot = u(2).coerceIn(0, 5); presetHold[slot] = (u(3) shl 8) or u(4)
+                val slot = u(2).coerceIn(0, 5); presetHold[slot] = ((u(3) shl 8) or u(4)).let { v -> holdCap?.let { v.coerceAtMost(it) } ?: v }
                 emit(frame(Op.PRESET_HOLD, slot, *u16(presetHold[slot])))
             }
             Op.SET_PRESET_PROFILE -> {
