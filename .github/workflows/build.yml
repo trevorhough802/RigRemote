@@ -120,6 +120,8 @@ jobs:
 
       # Phones subscribed to "app-updates" start updating within seconds instead of at their next check.
       - name: Tell phones a new build is out
+        # The release is already published; a failed push only means phones wait for their next check.
+        continue-on-error: true
         env:
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
         run: src/.github/scripts/notify-update.sh "$GITHUB_RUN_NUMBER"
