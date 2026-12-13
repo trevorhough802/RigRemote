@@ -36,8 +36,8 @@ class AppUpdaterTest {
     private var publishedSha = apkSha
     private var requireToken: String? = null
     private var authOnStorage: String? = null
-    private var notModified = 0
-    private var storageHits = 0
+    @Volatile private var notModified = 0
+    @Volatile private var storageHits = 0
     private val base get() = "http://127.0.0.1:${server.address.port}"
 
     @Before fun start() {
@@ -89,7 +89,8 @@ class AppUpdaterTest {
         val end = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < end) {
             val s = state.value
-            if (s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.Downloading) return s
+            // The state can already read "up to date" while the check is still tidying up; wait for both.
+            if (!busy && s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.Downloading) return s
             Thread.sleep(20)
         }
         error("timed out in ${state.value}")
@@ -140,7 +141,6 @@ class AppUpdaterTest {
         val hits = storageHits
         repeat(3) {
             u.check()
-            Thread.sleep(300)
             assertTrue(u.await() is UpdateState.UpToDate)
         }
         assertEquals(3, notModified)
