@@ -112,3 +112,14 @@ jobs:
             --notes "Automatic optimized build of ${GITHUB_SHA::7} on main, built $(date -u '+%Y-%m-%d %H:%M UTC').
 
           Install on your phone: download RigRemote-latest.apk and open it. New builds install over the old one and keep your presets and history."
+
+      - uses: actions/checkout@v7
+        with:
+          path: src
+          sparse-checkout: .github/scripts
+
+      # Phones subscribed to "app-updates" start updating within seconds instead of at their next check.
+      - name: Tell phones a new build is out
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+        run: src/.github/scripts/notify-update.sh "$GITHUB_RUN_NUMBER"

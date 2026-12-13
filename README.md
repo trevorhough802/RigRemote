@@ -66,6 +66,12 @@ Install and confirm. The image is SHA-256 verified, sent in 16-byte blocks, and 
 mismatch aborts before the final "ota finish". Battery-board updates are not installed by this app (the official procedure
 looks incomplete for large images).
 
+## Online features
+
+Google sign-in, cloud backup and the live leaderboard and globe run on a free Firebase project.
+They switch on once `app/google-services.json` is in the repository; see [FIREBASE.md](FIREBASE.md).
+Without it, the app is fully offline and the Social tab shows sample people.
+
 ## Safety for first contact with the real rig
 - **Write lock is ON by default.** Every write to a real rig is blocked (and logged as BLOCKED) until you turn it off in Debug.
   The mock device ignores the lock.

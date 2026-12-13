@@ -26,6 +26,8 @@ import app.rigremote.protocol.cToF
 import app.rigremote.protocol.fToC
 import app.rigremote.protocol.toHex
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -80,6 +83,12 @@ data class RigState(
 }
 
 enum class LogKind { TX, RX, INFO, BLOCKED, ERROR }
+
+private const val HOLD_REPLY_MS = 2_500L
+
+/** Each Extend adds 10 s (from the official app: remaining = hold + 10 × extend); the rig takes 0–9. */
+const val EXTEND_STEP_S = 10
+const val MAX_EXTEND = 9
 data class LogEntry(val time: Long, val kind: LogKind, val text: String, val hex: String = "")
 
 /** Fields the user can change optimistically; each is held for a short time against stale device frames. */
@@ -454,7 +463,9 @@ class RigRepository(
     }
 
     fun extendSession() {
-        if (optimistic(Field.EXTEND) { it.copy(sessionExtend = (it.sessionExtend + 1).coerceAtMost(9)) }) pushSettings()
+        val now = _state.value.status?.sessionExtend ?: return
+        if (now >= MAX_EXTEND) { toast("Already extended the most the rig allows (+${MAX_EXTEND * EXTEND_STEP_S}s)"); return }
+        if (optimistic(Field.EXTEND) { it.copy(sessionExtend = (it.sessionExtend + 1).coerceAtMost(MAX_EXTEND)) }) pushSettings()
     }
 
     // ------------------------------------------------------------------ live temperature
@@ -560,17 +571,55 @@ class RigRepository(
         val h = holdSeconds.coerceIn(Limits.HOLD_MIN, if (cfg.allowLongHold) Limits.HOLD_MAX_EXPERIMENTAL else Limits.HOLD_MAX)
         // Writing a slot that has a pending live override replaces what we would restore.
         cfg.pendingRestore?.takeIf { it.slot == slot }?.let { settings.setPendingRestore(null); cfg = cfg.copy(pendingRestore = null) }
-        if (!send(Commands.presetTemp(slot, t, fToC(t)), "Preset $slot temp $t°F")) return false
+        // Each value is shown before it's sent, so the rig's own report (which can arrive at once) has the last word.
+        val before = _state.value.presets[slot]
+        val revert = { if (before != null) updatePreset(slot) { before } }
         updatePreset(slot) { it.copy(tempF = t, tempC = fToC(t)) }
+        if (!send(Commands.presetTemp(slot, t, fToC(t)), "Preset $slot temp $t°F")) { revert(); return false }
         delay(250)
-        if (!send(Commands.presetHold(slot, h), "Preset $slot hold ${h}s")) return false
+        // Listen before sending: the rig answers with the hold time it actually stored.
+        val reply = scope.async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeoutOrNull(HOLD_REPLY_MS) { incoming.filterIsInstance<Incoming.PresetHold>().first { it.slot == slot } }
+        }
         updatePreset(slot) { it.copy(holdSeconds = h) }
+        if (!send(Commands.presetHold(slot, h), "Preset $slot hold ${h}s")) { reply.cancel(); revert(); return false }
+        scope.launch { reportHoldReply(slot, h, reply.await()) }
         if (profile != HeatingProfile.CUSTOM) {
             delay(250)
-            if (!send(Commands.presetProfile(slot, profile), "Preset $slot profile ${profile.label}")) return false
             updatePreset(slot) { it.copy(profileId = profile.id) }
+            if (!send(Commands.presetProfile(slot, profile), "Preset $slot profile ${profile.label}")) { revert(); return false }
         }
         return true
+    }
+
+    /** Tells the user plainly what the rig did with a hold time, instead of quietly showing the old one. */
+    private fun reportHoldReply(slot: Int, sent: Int, reply: Incoming.PresetHold?) {
+        when {
+            reply == null -> logInfo("Preset $slot hold ${sent}s: the rig didn't report back within ${HOLD_REPLY_MS / 1000}s", LogKind.INFO)
+            reply.seconds == sent -> {
+                logInfo("Preset $slot hold ${sent}s: confirmed by the rig", LogKind.INFO)
+                if (sent > Limits.HOLD_MAX) toast("The rig accepted a ${sent}s hold on preset $slot")
+            }
+            else -> {
+                logInfo("Preset $slot hold ${sent}s: the rig kept ${reply.seconds}s", LogKind.INFO)
+                updatePreset(slot) { it.copy(holdSeconds = reply.seconds) }
+                toast("The rig kept preset $slot at ${reply.seconds}s; it didn't accept ${sent}s")
+            }
+        }
+    }
+
+    /** Sets the active preset's temperature (the draggable marker on the dial). Saved on the rig. */
+    fun setActivePresetTempF(tempF: Int) = scope.launch {
+        val st = _state.value
+        val slot = st.status?.preset?.coerceIn(1, 5) ?: return@launch
+        val t = tempF.coerceIn(Limits.TEMP_MIN_F, Limits.TEMP_MAX_F)
+        // An explicit new preset value replaces anything a live override would have restored.
+        cfg.pendingRestore?.takeIf { it.slot == slot }?.let { settings.setPendingRestore(null); cfg = cfg.copy(pendingRestore = null) }
+        val before = st.presets[slot]
+        updatePreset(slot) { it.copy(tempF = t, tempC = fToC(t)) }
+        if (!send(Commands.presetTemp(slot, t, fToC(t)), "Preset $slot temp $t°F (dial)") && before != null) {
+            updatePreset(slot) { before }
+        }
     }
 
     suspend fun renameDevice(newName: String): Boolean {

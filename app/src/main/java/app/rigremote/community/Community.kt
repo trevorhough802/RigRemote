@@ -3,6 +3,7 @@ package app.rigremote.community
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
@@ -32,14 +33,14 @@ data class Pin(val id: String, val lat: Float, val lon: Float)
 data class Presence(val online: Int, val inSession: Int, val pins: List<Pin>)
 
 /**
- * Where community data comes from. The only implementation today is [PreviewCommunity]:
- * there is no community server yet, so nothing is sent or received.
+ * Where community data comes from: [PreviewCommunity] (sample people, nothing sent) when the
+ * build has no Firebase settings, otherwise FirebaseCommunity.
  */
 interface CommunityService {
     val isPreview: Boolean
 
-    /** Everyone else on the leaderboard. */
-    fun players(): List<Player>
+    /** The table as seen by [you] (null when you're not taking part). Cold; runs while collected. */
+    fun leaderboard(you: Flow<Player?>): Flow<Leaderboard>
 
     /** Live presence; cold, so it only runs while a screen collects it. */
     fun presence(): Flow<Presence>
@@ -65,6 +66,44 @@ object Ranking {
         val window = if (me < 0) emptyList() else ranked.subList((me - around).coerceAtLeast(0), (me + around + 1).coerceAtMost(ranked.size)).toList()
         return Leaderboard(ranked.take(top), window, ranked.getOrNull(me), ranked.size)
     }
+
+    /**
+     * Builds the table from what a server query returns, without fetching everyone:
+     * [top] (highest first), [above] (people with more dabs than you, the closest ones, any order),
+     * [below] (people with the same or fewer, the closest ones, any order), and how many people
+     * have more dabs than you ([greater]). Ranks inside the window follow from those counts, except
+     * for the farthest group above you, which may be tied with people outside the window:
+     * [greaterThanFarthest] (how many have more than the farthest person above) settles that one.
+     */
+    fun fromWindow(
+        top: List<Player>, you: Player?, above: List<Player>, below: List<Player>,
+        greater: Int, total: Int, greaterThanFarthest: Int? = null, around: Int = AROUND,
+    ): Leaderboard {
+        val topRanked = ArrayList<Ranked>(top.size)
+        top.sortedByDescending { it.dabs }.forEachIndexed { i, p ->
+            val rank = if (i > 0 && topRanked[i - 1].player.dabs == p.dabs) topRanked[i - 1].rank else i + 1
+            topRanked += Ranked(rank, p)
+        }
+        if (you == null) return Leaderboard(topRanked, emptyList(), null, total)
+        val a = above.sortedByDescending { it.dabs }.takeLast(around)
+        val b = below.sortedByDescending { it.dabs }.take(around)
+        val me = Ranked(greater + 1, you)
+        val farthest = a.firstOrNull()?.dabs
+        val aboveRanked = a.map { p ->
+            val rank = if (p.dabs == farthest && greaterThanFarthest != null) 1 + greaterThanFarthest else 1 + greater - a.count { it.dabs <= p.dabs }
+            Ranked(rank, p)
+        }
+        val belowRanked = b.map { p ->
+            val more = if (p.dabs < you.dabs) 1 + b.count { it.dabs > p.dabs } else 0
+            Ranked(1 + greater + more, p)
+        }
+        // You count as part of the top list once you're in it.
+        val topWithYou = if (me.rank <= top.size || topRanked.isEmpty()) {
+            (topRanked.filter { !it.player.isYou && it.player.id != you.id } + me)
+                .sortedWith(compareBy<Ranked> { it.rank }.thenByDescending { it.player.isYou }).take(top.size.coerceAtLeast(1))
+        } else topRanked
+        return Leaderboard(topWithYou, aboveRanked + me + belowRanked, me, total)
+    }
 }
 
 /**
@@ -88,7 +127,9 @@ class PreviewCommunity(private val seed: Long = 7) : CommunityService {
         }
     }
 
-    override fun players() = people
+    fun players() = people
+
+    override fun leaderboard(you: Flow<Player?>): Flow<Leaderboard> = you.map { Ranking.build(people, it) }
 
     override fun presence(): Flow<Presence> = flow {
         val r = Random(seed * 31)

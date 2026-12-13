@@ -407,9 +407,56 @@ private fun BackupSection(vm: MainViewModel) {
         if (uri != null) vm.readBackup(uri) { r -> r.fold({ pending = it }, { note = it.message ?: "Couldn't read that file" }) }
     }
 
-    Group("Backup") {
+    val user by vm.cloudUser.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+
+    Group("Account & backup") {
+        when {
+            !vm.cloud.configured -> SettingRow(
+                "Google account",
+                subtitle = "Sign-in, cloud backup and the live community switch on once the app's online setup is finished.",
+                icon = RigIcons.User, iconTint = Palette.TextLo,
+            )
+            user == null -> {
+                SettingRow(
+                    "Sign in with Google",
+                    subtitle = "Back up to your account and join the live leaderboard and globe",
+                    icon = RigIcons.User, iconTint = Palette.Ember,
+                    onClick = activity?.let { a -> { vm.signIn(a, { note = it }, { pending = it }) } },
+                    enabled = vm.cloud.canSignIn,
+                ) { Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp)) }
+            }
+            else -> {
+                val u = user!!
+                SettingRow(
+                    u.name ?: "Signed in", subtitle = u.email,
+                    icon = RigIcons.User, iconTint = Palette.Ok,
+                ) { RigButton("Sign out", { vm.signOut() }, kind = ButtonKind.Ghost, height = 36.dp) }
+                Divider()
+                SettingRow(
+                    "Back up now",
+                    subtitle = if (settings.lastCloudBackup == 0L) "Not backed up to your account yet"
+                    else "Last backup " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(settings.lastCloudBackup)),
+                    icon = RigIcons.Refresh, iconTint = Palette.Ok,
+                    onClick = { note = "Backing up…"; vm.cloudBackupNow { note = it } },
+                ) { Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp)) }
+                Divider()
+                SettingRow(
+                    "Restore from your account", subtitle = "Replaces this phone's presets library and history",
+                    icon = RigIcons.Download, iconTint = Palette.Warn,
+                    onClick = { vm.readCloudBackup { r -> r.fold({ pending = it }, { note = it.message }) } },
+                ) { Icon(RigIcons.Chevron, null, tint = Palette.TextLo, modifier = Modifier.size(18.dp)) }
+                Divider()
+                ToggleRow(
+                    "Back up automatically", settings.autoCloudBackup,
+                    subtitle = "Once a day, when you close the app",
+                ) { vm.setAutoCloudBackup(it) }
+            }
+        }
+        Divider()
         SettingRow(
-            "Google account backup",
+            "Android phone backup",
             subtitle = "Android saves your presets, names and history with your phone's Google backup and restores them " +
                 "when you reinstall or set up a new phone. Turn it on in the phone's Settings → Google → Backup.",
             icon = RigIcons.Refresh, iconTint = Palette.Ok,
