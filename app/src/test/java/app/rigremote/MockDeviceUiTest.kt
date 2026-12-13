@@ -111,7 +111,7 @@ class MockDeviceUiTest {
         rule.onNode(androidx.compose.ui.test.hasContentDescription("Target temperature", substring = true))
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(503f) }
         waitFor(4_000) { repo.state.value.presets[active]?.tempF == 505 } // snapped to 5°
-        assertTrue(repo.log.value.any { it.text.contains("temp 505°F (dial)") })
+        waitFor(4_000) { repo.log.value.any { it.text.contains("temp 505°F (dial)") } }
         rule.onNode(androidx.compose.ui.test.hasContentDescription("Target temperature", substring = true))
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(450f) }
         waitFor(4_000) { repo.state.value.presets[active]?.tempF == 450 }
