@@ -96,7 +96,7 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.maxHeapSize = "3g" }
+        unitTests.all { it.maxHeapSize = "3g"; it.systemProperty("rigremote.cloud", "off") }
     }
 
     buildFeatures {

@@ -33,7 +33,9 @@ data class CloudUser(val uid: String, val name: String?, val email: String?)
  * settings (app/google-services.json, see FIREBASE.md); without them the app is fully offline.
  */
 class Cloud(private val context: Context) {
-    val configured: Boolean = BuildConfig.FB_APP_ID.isNotEmpty() && BuildConfig.FB_API_KEY.isNotEmpty()
+    // Unit tests set rigremote.cloud=off so they never reach the real project (see app/build.gradle.kts).
+    val configured: Boolean = BuildConfig.FB_APP_ID.isNotEmpty() && BuildConfig.FB_API_KEY.isNotEmpty() &&
+        System.getProperty("rigremote.cloud") != "off"
     val canSignIn: Boolean get() = configured && BuildConfig.FB_WEB_CLIENT_ID.isNotEmpty()
 
     // The default app (push messaging only works with that one), set up from the build's settings.
