@@ -46,6 +46,7 @@ import app.rigremote.data.ChargeEstimator
 import app.rigremote.data.Estimate
 import app.rigremote.data.formatDuration
 import app.rigremote.device.RigState
+import app.rigremote.device.EXTEND_STEP_S
 import app.rigremote.protocol.Limits
 import app.rigremote.protocol.TempUnit
 import app.rigremote.protocol.cToF
@@ -144,6 +145,9 @@ private fun HeroCard(vm: MainViewModel, st: RigState) {
     val target = vm.repo.liveTargetF(st)
     val live = s?.liveTemp
     val tap = rememberTap()
+    // Value under the finger while the dial's target marker is dragged (display unit).
+    var dragging by remember { mutableStateOf<Int?>(null) }
+    val toF = { v: Int -> if (unit == TempUnit.F) v else cToF(v) }
 
     Panel(
         padding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
@@ -161,11 +165,19 @@ private fun HeroCard(vm: MainViewModel, st: RigState) {
             Spacer(Modifier.weight(1f))
             Icon(RigIcons.Thermometer, null, tint = Palette.TextLo, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Target ${fmtTemp(target, unit)}", style = MaterialTheme.typography.labelLarge, color = Palette.TextMid)
+            Text(
+                dragging?.let { "${if (active) "Session" else "Preset ${s?.preset ?: ""}"} → $it${unitLabel(unit)}" } ?: "Target ${fmtTemp(target, unit)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (dragging != null) Palette.EmberLight else Palette.TextMid,
+            )
         }
         Speedometer(
             live = live, target = target?.let { if (unit == TempUnit.F) it else fToC(it) }, unit = unit, active = active,
             modifier = Modifier.fillMaxWidth(0.94f).aspectRatio(1f).align(Alignment.CenterHorizontally),
+            targetRange = if (unit == TempUnit.F) Limits.TEMP_MIN_F..Limits.TEMP_MAX_F else Limits.TEMP_MIN_C..Limits.TEMP_MAX_C,
+            onTargetDrag = { dragging = it },
+            // Idle: saves the active preset. During a session: live adjust, the preset is left alone.
+            onTargetSet = if (st.connected && s != null) { v -> if (active) vm.repo.setLiveTarget(toF(v)) else vm.repo.setActivePresetTempF(toF(v)) } else null,
         ) {
             // Digital readout in the open bottom of the dial, like a car's instrument cluster.
             Column(
@@ -190,7 +202,7 @@ private fun HeroCard(vm: MainViewModel, st: RigState) {
                     "Stop", { vm.repo.stopSession() }, Modifier.weight(1f), kind = ButtonKind.Danger,
                     icon = RigIcons.Power, height = 58.dp, haptic = { it.reject() },
                 )
-                RigButton("Extend", { vm.repo.extendSession() }, kind = ButtonKind.Secondary, icon = RigIcons.Timer, height = 58.dp)
+                RigButton("+${EXTEND_STEP_S}s", { vm.repo.extendSession() }, kind = ButtonKind.Secondary, icon = RigIcons.Timer, height = 58.dp)
             }
         } else {
             RigButton(

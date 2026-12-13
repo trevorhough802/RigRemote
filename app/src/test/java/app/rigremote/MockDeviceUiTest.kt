@@ -17,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.rigremote.data.ChargeEstimator
 import app.rigremote.device.Conn
+import app.rigremote.protocol.HeatingProfile
 import app.rigremote.protocol.frame
 import app.rigremote.firmware.OtaState
 import kotlinx.coroutines.runBlocking
@@ -104,6 +105,29 @@ class MockDeviceUiTest {
         waitFor { repo.state.value.analytics != null }
         shot("02_control_idle")
         assertEquals(412, repo.state.value.analytics?.totalHeatingCycles)
+
+        // ---- drag the dial's target marker (driven through its slider semantics): idle → saves the active preset
+        val active = repo.state.value.status!!.preset
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Target temperature", substring = true))
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(503f) }
+        waitFor(4_000) { repo.state.value.presets[active]?.tempF == 505 } // snapped to 5°
+        assertTrue(repo.log.value.any { it.text.contains("temp 505°F (dial)") })
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Target temperature", substring = true))
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(450f) }
+        waitFor(4_000) { repo.state.value.presets[active]?.tempF == 450 }
+
+        // ---- a rig that caps hold times: the app says so instead of quietly showing the old value
+        runBlocking { app.settings.setAllowLongHold(true) }
+        waitFor { runBlocking { app.settings.current() }.allowLongHold }
+        repo.mock.holdCap = 90
+        runBlocking { repo.savePresetToDevice(2, 500, 120, HeatingProfile.STEADY) }
+        waitText("didn't accept 120s")
+        waitFor { repo.state.value.presets[2]?.holdSeconds == 90 }
+        repo.mock.holdCap = null
+        runBlocking { repo.savePresetToDevice(2, 500, 120, HeatingProfile.STEADY) }
+        waitText("accepted a 120s hold")
+        waitFor { repo.state.value.presets[2]?.holdSeconds == 120 }
+        runBlocking { app.settings.setAllowLongHold(false) }
 
         // ---- charger: plug in → phone vibrates (two taps) and a time-to-full appears; unplug → one buzz
         assertEquals(null, app.haptics.lastPattern)

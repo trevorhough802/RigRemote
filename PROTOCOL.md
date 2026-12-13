@@ -128,7 +128,7 @@ byte n-1      : opcode again (trailer = same value as byte 0)
 | 12 | temperature unit | `0x0F` (15) = °F, `0x0C` (12) = °C |
 | 13 | session time remaining | seconds (single byte) |
 | 14 | haptic feedback | `0xAA` = on, otherwise off |
-| 15 | session extend | 0–9. **UNCONFIRMED** units. |
+| 15 | session extend | 0–9. Each step adds **10 s** to the hold (the official app computes time left as hold + 10 × extend). Device behaviour still to confirm on a rig. |
 | 16 | **battery level** | percent, 0–100 |
 | 17 | charging | `0xAA` = charging, otherwise not |
 | 18 | light brightness | 0–100 |
@@ -227,6 +227,9 @@ Important caveats:
   clamp in °F. **UNCONFIRMED** whether the device interprets the shift in °F or in the current
   display unit.
 - Starting a session resets the shift and extend to 0.
+- The official app stops offering Extend once hold + 10 × extend would pass 90 s (`switch2HoldTimeLimits.max`).
+  That's a limit in the app, not in the message format: with a 90 s preset, 3 extends would make 120 s.
+  Rig Remote allows all 9. **UNCONFIRMED** whether the firmware honours a total above 90 s.
 
 ### 6.5 `0xB5` Set preset heating profile
 `B5 05 <slot 1–5> <profileId> B5` (profile IDs in §7.2)
