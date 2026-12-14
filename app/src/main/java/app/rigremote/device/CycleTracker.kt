@@ -25,6 +25,10 @@ class CycleTracker(
     /** True once an idle status has been seen on this connection, so a session that starts is seen from its start. */
     private var seenIdle = false
     private var joinedLate = false
+    // Each flag is written once per cycle. Status reports arrive every second, and every write makes
+    // the history and the battery estimate reload, so rewriting the same value would waste battery.
+    private var markedCharging = false
+    private var markedAdjusted = false
     private var settleJob: Job? = null
 
     fun start() {
@@ -51,6 +55,7 @@ class CycleTracker(
             joinedLate = !seenIdle
             val target = repo.liveTargetF(st) ?: st.activePreset?.tempF ?: 0
             startTarget = target
+            markedCharging = s.charging; markedAdjusted = false
             openId = dao.insert(
                 HeatCycle(
                     deviceAddress = st.address ?: "", startedAt = System.currentTimeMillis(),
@@ -60,9 +65,11 @@ class CycleTracker(
         } else if (active) {
             val id = openId
             if (id != null) {
-                if (s.charging) dao.markCharging(id)
+                if (s.charging && !markedCharging) { dao.markCharging(id); markedCharging = true }
                 val t = repo.liveTargetF(st)
-                if (t != null && startTarget != null && t != startTarget) dao.markAdjusted(id)
+                if (!markedAdjusted && t != null && startTarget != null && t != startTarget) {
+                    dao.markAdjusted(id); markedAdjusted = true
+                }
             }
         } else if (wasActive) {
             val id = openId

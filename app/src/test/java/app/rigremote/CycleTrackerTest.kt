@@ -8,6 +8,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.room.InvalidationTracker
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -74,5 +76,38 @@ class CycleTrackerTest {
         assertFalse("cut off by the link loss", byStart[1].complete)
         assertFalse("joined partway after reconnecting", byStart[2].complete)
         assertEquals(1, byStart.count { it.complete })
+    }
+
+    @Test
+    fun chargingDuringACycleIsWrittenOnce() {
+        runBlocking {
+            app.settings.setMockMode(true); app.settings.setFirmwareAutoCheck(false)
+            app.settings.setAutoReconnect(false)
+        }
+        val repo = app.repo
+        repo.autoConnectIfRemembered()
+        waitFor { repo.state.value.isMock }
+        repo.connect(addr, "Switch 2 (Mock)")
+        waitFor { repo.state.value.connected && repo.state.value.status?.sessionActive == false && repo.state.value.presets.size >= 6 }
+
+        repo.startSession()
+        waitFor { cycles().size == 1 && repo.state.value.status?.sessionActive == true }
+
+        // Count every write to the cycle log while the rig charges mid-cycle for several status reports.
+        val writes = AtomicInteger()
+        val observer = object : InvalidationTracker.Observer("heat_cycles") {
+            override fun onInvalidated(tables: Set<String>) { writes.incrementAndGet() }
+        }
+        app.db.invalidationTracker.addObserver(observer)
+        repo.mock.charging = true
+        waitFor { repo.state.value.status?.charging == true }
+        Thread.sleep(4_500) // about 4 more status reports, all saying "charging"
+        app.db.invalidationTracker.removeObserver(observer)
+        repo.mock.charging = false
+        repo.stopSession()
+        waitFor { cycles().single().endedAt != null }
+
+        assertTrue("the cycle is flagged as charged", cycles().single().charging)
+        assertTrue("charging was written ${writes.get()} times, expected once", writes.get() <= 1)
     }
 }
