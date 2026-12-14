@@ -48,6 +48,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -150,7 +153,12 @@ private fun MainContent(vm: MainViewModel) {
                         FirmwareBanner(vm, onOpen = { tab = Tab.SETTINGS })
                         AnimatedContent(
                             targetState = tab, label = "tab",
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                            transitionSpec = {
+                                // Slide a touch toward the tab you picked, with a fade.
+                                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                                (fadeIn(tween(220, delayMillis = 40)) + androidx.compose.animation.slideInHorizontally(tween(260)) { it / 14 * dir }) togetherWith
+                                    (fadeOut(tween(140)) + androidx.compose.animation.slideOutHorizontally(tween(200)) { -it / 18 * dir })
+                            },
                         ) { t ->
                             when (t) {
                                 Tab.CONTROL -> ControlScreen(vm)
@@ -271,6 +279,11 @@ private fun BatteryChip(pct: Int, charging: Boolean) {
 @Composable
 private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val tap = rememberTap()
+    val index = tabs.indexOf(selected).coerceAtLeast(0)
+    // The highlight glides to the chosen tab with a little overshoot.
+    val pos by androidx.compose.animation.core.animateFloatAsState(
+        index.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 420f), label = "tabPos",
+    )
     Box(
         modifier
             .fillMaxWidth()
@@ -278,7 +291,7 @@ private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modi
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Row(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
@@ -286,24 +299,44 @@ private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modi
                 .border(1.dp, Palette.HairlineStrong, RoundedCornerShape(26.dp))
                 .padding(6.dp),
         ) {
-            tabs.forEach { t ->
-                val on = t == selected
-                val tint by animateColorAsState(if (on) Palette.Ember else Palette.TextLo, label = "tabTint")
-                val bg by animateColorAsState(if (on) Palette.Ember.copy(alpha = 0.12f) else Color.Transparent, label = "tabBg")
-                Column(
+            val w = maxWidth / tabs.size.coerceAtLeast(1)
+            Box(Modifier.matchParentSize()) {
+                Box(
                     Modifier
-                        .weight(1f)
+                        .offset(x = w * pos)
+                        .width(w)
+                        .fillMaxHeight()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(bg)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            if (!on) { tap.tick(); onSelect(t) }
+                        .background(Brush.verticalGradient(listOf(Palette.Ember.copy(alpha = 0.20f), Palette.Ember.copy(alpha = 0.08f))))
+                        .border(1.dp, Palette.Ember.copy(alpha = 0.25f), RoundedCornerShape(20.dp)),
+                )
+            }
+            Row {
+                tabs.forEach { t ->
+                    val on = t == selected
+                    val tint by animateColorAsState(if (on) Palette.Ember else Palette.TextLo, label = "tabTint")
+                    // The icon pops when its tab is chosen.
+                    val bump = remember { androidx.compose.animation.core.Animatable(1f) }
+                    LaunchedEffect(on) {
+                        if (on) {
+                            bump.snapTo(0.82f)
+                            bump.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f))
                         }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.height(3.dp))
-                    Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = if (on) Palette.TextHi else Palette.TextLo)
+                    }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                if (!on) { tap.tick(); onSelect(t) }
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp).scale(bump.value))
+                        Spacer(Modifier.height(3.dp))
+                        Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp), color = if (on) Palette.TextHi else Palette.TextLo)
+                    }
                 }
             }
         }

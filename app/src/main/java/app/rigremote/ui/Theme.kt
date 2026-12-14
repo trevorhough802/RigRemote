@@ -1,6 +1,18 @@
 package app.rigremote.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -210,8 +222,10 @@ fun Modifier.pressable(
 ): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    // Springs down quickly and back with a little bounce, like a physical key.
+    val k by animateFloatAsState(if (pressed) 0.955f else 1f, spring(dampingRatio = if (pressed) 1f else 0.45f, stiffness = 900f), label = "press")
     return this
-        .scale(if (pressed) 0.97f else 1f)
+        .scale(k)
         .clip(shape)
         .clickable(interactionSource = source, indication = androidx.compose.material3.ripple(), enabled = enabled, role = role, onClick = onClick)
 }
@@ -228,6 +242,7 @@ fun Panel(
     Column(
         modifier
             .fillMaxWidth()
+            .riseIn()
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Palette.Surface2, Palette.Surface1)))
             .border(1.dp, highlight ?: Brush.verticalGradient(listOf(Palette.HairlineStrong, Palette.Hairline)), shape)
@@ -284,6 +299,8 @@ fun RigButton(
     Row(
         modifier
             .heightIn(min = height)
+            // The primary action casts a soft ember glow (coloured shadows need Android 9+; older phones get a plain one).
+            .then(if (kind == ButtonKind.Primary && enabled) Modifier.shadow(14.dp, shape, ambientColor = Palette.Ember, spotColor = Palette.Ember) else Modifier)
             .alpha(if (enabled) 1f else 0.38f)
             .pressable(enabled = enabled, shape = shape) { haptic(tap); onClick() }
             .background(bg, shape)
@@ -348,7 +365,11 @@ fun Pill(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val tap = rememberTap()
-    Row(
+    val index = options.indexOfFirst { it.first == selected }
+    // The highlight glides between options instead of fading in place.
+    val pos by animateFloatAsState(index.coerceAtLeast(0).toFloat(), spring(dampingRatio = 0.72f, stiffness = 520f), label = "seg")
+    val shown by animateFloatAsState(if (index >= 0) 1f else 0f, tween(180), label = "segShown")
+    BoxWithConstraints(
         modifier
             .clip(CircleShape)
             .background(Palette.Bg)
@@ -356,22 +377,55 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, onSelect: (T) ->
             .padding(4.dp)
             .alpha(if (enabled) 1f else 0.4f),
     ) {
-        options.forEach { (value, label) ->
-            val on = value == selected
-            val bg by animateColorAsState(if (on) Palette.Surface3 else Color.Transparent, label = "seg")
+        val w = maxWidth / options.size.coerceAtLeast(1)
+        // Sized to the option row (measured below), so the capsule is exactly one option tall.
+        Box(Modifier.matchParentSize()) {
             Box(
                 Modifier
-                    .weight(1f)
+                    .offset(x = w * pos)
+                    .width(w)
+                    .fillMaxHeight()
+                    .alpha(shown)
                     .clip(CircleShape)
-                    .background(bg)
-                    .clickable(enabled = enabled) { if (!on) { tap.tick(); onSelect(value) } }
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.TextHi else Palette.TextMid, textAlign = TextAlign.Center)
+                    .background(Brush.verticalGradient(listOf(Palette.Surface3, Palette.Surface2)))
+                    .border(1.dp, Palette.HairlineStrong, CircleShape),
+            )
+        }
+        Row {
+            options.forEach { (value, label) ->
+                val on = value == selected
+                val fg by animateColorAsState(if (on) Palette.TextHi else Palette.TextMid, label = "segFg")
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .clickable(enabled = enabled) { if (!on) { tap.tick(); onSelect(value) } }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = fg, textAlign = TextAlign.Center)
+                }
             }
         }
     }
+}
+
+/** Cards rise a few dp and fade in the first time they appear, so screens settle in rather than pop. */
+@Composable
+fun Modifier.riseIn(delayMs: Int = 0): Modifier {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, tween(340, delayMillis = delayMs, easing = FastOutSlowInEasing)) }
+    return this.graphicsLayer {
+        alpha = a.value
+        translationY = (1f - a.value) * 14.dp.toPx()
+    }
+}
+
+/** A whole number that counts to its new value instead of jumping. */
+@Composable
+fun animatedCount(target: Int): Int {
+    val v by animateIntAsState(target, tween(700, easing = FastOutSlowInEasing), label = "count")
+    return v
 }
 
 @Composable
