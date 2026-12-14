@@ -9,8 +9,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Logs every heat cycle locally: start/end time, preset, target temperature and battery %.
- * Cycles cut off by a disconnect stay incomplete, and cycles where charging was seen are flagged.
- * The estimator ignores both.
+ * Cycles cut off by a disconnect stay incomplete, and so do cycles the app only joined partway
+ * (it connected, or reconnected, while the coil was already on): their starting battery % is
+ * unknown, so their drain would read too low. Cycles where charging was seen are flagged.
+ * The estimator ignores all of these.
  */
 class CycleTracker(
     private val repo: RigRepository,
@@ -20,6 +22,9 @@ class CycleTracker(
     private var openId: Long? = null
     private var startTarget: Int? = null
     private var wasActive = false
+    /** True once an idle status has been seen on this connection, so a session that starts is seen from its start. */
+    private var seenIdle = false
+    private var joinedLate = false
     private var settleJob: Job? = null
 
     fun start() {
@@ -37,12 +42,13 @@ class CycleTracker(
         if (!st.connected || s == null) {
             // Lost the link mid-cycle: leave it incomplete so it is never counted.
             openId?.let { id -> dao.finish(id, System.currentTimeMillis(), null, complete = false, charging = false, liveAdjusted = false) }
-            openId = null; wasActive = false
+            openId = null; wasActive = false; seenIdle = false
             return
         }
         val active = s.sessionActive
         if (active && !wasActive) {
             settleJob?.cancel()
+            joinedLate = !seenIdle
             val target = repo.liveTargetF(st) ?: st.activePreset?.tempF ?: 0
             startTarget = target
             openId = dao.insert(
@@ -63,7 +69,7 @@ class CycleTracker(
             if (id != null) {
                 val existing = dao.get(id)
                 dao.finish(
-                    id, System.currentTimeMillis(), s.battery, complete = true,
+                    id, System.currentTimeMillis(), s.battery, complete = !joinedLate,
                     charging = (existing?.charging ?: false) || s.charging,
                     liveAdjusted = existing?.liveAdjusted ?: false,
                 )
@@ -80,6 +86,7 @@ class CycleTracker(
             }
             openId = null
         }
+        if (!active) seenIdle = true
         wasActive = active
     }
 }
