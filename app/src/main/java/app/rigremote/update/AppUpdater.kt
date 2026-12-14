@@ -75,7 +75,7 @@ class AppUpdater(
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     private var lastCheck = 0L
-    private var job: Job? = null
+    @Volatile private var job: Job? = null
     private val dir get() = File(context.cacheDir, "updates").apply { mkdirs() }
     private fun apkFile(r: AppRelease) = File(dir, "RigRemote-${r.versionCode}.apk")
 
@@ -97,6 +97,9 @@ class AppUpdater(
     }
 
     fun stopLive() { liveJob?.cancel(); liveJob = null }
+
+    /** True while a check (including its cleanup) is still running; a new [check] is ignored until then. */
+    internal val busy: Boolean get() = job?.isActive == true
 
     fun check(userAsked: Boolean = true) {
         if (job?.isActive == true) return
