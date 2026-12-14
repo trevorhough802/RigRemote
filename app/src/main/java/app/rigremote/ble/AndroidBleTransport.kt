@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -123,11 +124,25 @@ class AndroidBleTransport(private val context: Context) : RigTransport {
             log("connect attempt $attempt failed, retrying")
         }
         val g = gatt ?: error("Disconnected")
+        // From here the link is up: if setup fails, drop it so the rig isn't left tied to a half-open
+        // connection (a connected rig stops advertising, so nothing could find it again).
+        try {
+            return setUp(g)
+        } catch (e: Exception) {
+            if (gatt === g) disconnectInternal()
+            throw e
+        }
+    }
+
+    private suspend fun setUp(g: BluetoothGatt): DeviceInfo {
         g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
 
         val sw = CompletableDeferred<Boolean>().also { servicesWaiter = it }
         if (!g.discoverServices()) error("discoverServices refused")
-        if (!withTimeout(10_000) { sw.await() }) error("Service discovery failed")
+        // withTimeoutOrNull, not withTimeout: a timeout must be an ordinary failure, not a cancellation.
+        val found = withTimeoutOrNull(10_000) { sw.await() }
+            ?: error("The rig didn't list its services in time")
+        if (!found) error("Service discovery failed")
 
         val svc = g.getService(Uuids.COMMAND_SERVICE) ?: error("Not a Switch 2: service FEE7 missing")
         writeChar = svc.getCharacteristic(Uuids.COMMAND_WRITE) ?: error("FEC1 missing")

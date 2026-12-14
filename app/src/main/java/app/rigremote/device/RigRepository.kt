@@ -25,6 +25,7 @@ import app.rigremote.protocol.TempUnit
 import app.rigremote.protocol.cToF
 import app.rigremote.protocol.fToC
 import app.rigremote.protocol.toHex
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -202,7 +203,10 @@ class RigRepository(
             afterConnect()
             true
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            // Rethrow only if this job itself was cancelled. A timeout inside the transport is also a
+            // CancellationException; letting it escape would end the reconnect loop and leave the
+            // screen stuck on "Connecting…".
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             logInfo("Connect failed: ${e.message}", LogKind.ERROR)
             _state.update { it.copy(conn = if (reconnecting) Conn.RECONNECTING else Conn.IDLE, lastError = e.message) }
             false
