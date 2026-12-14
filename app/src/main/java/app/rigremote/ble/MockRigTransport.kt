@@ -66,7 +66,11 @@ class MockRigTransport : RigTransport {
     private var otaBuffer: ByteArrayOutputStream? = null
     private var otaBlocks = 0
 
+    /** Test hook: runs at the start of each connect; it can throw to simulate a rig that fails setup. */
+    @Volatile var beforeConnect: (suspend () -> Unit)? = null
+
     override suspend fun connect(address: String): DeviceInfo {
+        beforeConnect?.invoke()
         delay(350)
         connected = true
         ticker?.cancel()
