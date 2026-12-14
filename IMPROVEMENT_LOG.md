@@ -19,3 +19,10 @@ New features are never built automatically; they're opened as `Proposal:` issues
   the estimate too optimistic. Such cycles are now marked incomplete and left out of the estimate,
   like cycles cut off by a disconnect. They still appear in History.
 - Test: `CycleTrackerTest` (fails on the old code, passes now). No change to anything sent to the rig.
+
+## 2026-12-14 22:00 UTC
+- **Faster, lighter during heat cycles.** The cycle logger rewrote the same "charging" or
+  "temperature changed" flag on every status report (about once a second) while a cycle ran.
+  Each write made the History list and the battery estimate reload up to 1,000 cycles. Each flag
+  is now written once per cycle (in the test: 5 writes in 4.5 s before, 1 now).
+- Test: `CycleTrackerTest.chargingDuringACycleIsWrittenOnce`. No change to anything sent to the rig.
