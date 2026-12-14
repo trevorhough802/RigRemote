@@ -55,12 +55,30 @@ fun BatteryGlyph(pct: Int, color: Color, modifier: Modifier = Modifier) {
 
 /** Horizontal level meter with rounded ends. */
 @Composable
-fun LevelBar(fraction: Float, brush: Brush, modifier: Modifier = Modifier) {
+fun LevelBar(fraction: Float, brush: Brush, modifier: Modifier = Modifier, flowing: Boolean = false) {
     val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600), label = "level")
+    // While charging, a soft highlight flows along the filled part.
+    val flow = if (flowing) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "flow").animateFloat(
+            -0.3f, 1.3f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(1600, easing = androidx.compose.animation.core.LinearEasing)),
+            label = "flowX",
+        ).value
+    } else null
     Canvas(modifier) {
         val r = CornerRadius(size.height / 2)
         drawRoundRect(Palette.Surface3, cornerRadius = r)
-        if (f > 0f) drawRoundRect(brush, size = Size(maxOf(size.height, size.width * f), size.height), cornerRadius = r)
+        if (f > 0f) {
+            val fill = Size(maxOf(size.height, size.width * f), size.height)
+            drawRoundRect(brush, size = fill, cornerRadius = r)
+            if (flow != null) {
+                val x = fill.width * flow
+                drawRoundRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.45f), Color.Transparent), startX = x - fill.width * 0.25f, endX = x + fill.width * 0.25f),
+                    size = fill, cornerRadius = r,
+                )
+            }
+        }
     }
 }
 

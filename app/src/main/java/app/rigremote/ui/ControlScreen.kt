@@ -32,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,6 +96,7 @@ fun ControlScreen(vm: MainViewModel) {
                     Column(
                         Modifier
                             .weight(1f)
+                            .then(if (selected) Modifier.shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = Palette.Ember, spotColor = Palette.Ember) else Modifier)
                             .pressable(enabled = s != null, shape = RoundedCornerShape(18.dp)) { if (!selected) { tap.tick(); vm.repo.selectPreset(slot) } }
                             .background(
                                 if (selected) Brush.verticalGradient(listOf(Color(0xFF3A1D14), Color(0xFF24140F)))
@@ -126,7 +129,7 @@ fun ControlScreen(vm: MainViewModel) {
                 Eyebrow("Total dabs")
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    st.analytics?.totalHeatingCycles?.let { "%,d".format(it) } ?: "—",
+                    st.analytics?.totalHeatingCycles?.let { "%,d".format(animatedCount(it)) } ?: "—",
                     style = Numeric.merge(MaterialTheme.typography.headlineLarge),
                 )
                 Spacer(Modifier.height(4.dp))
@@ -148,6 +151,9 @@ private fun HeroCard(vm: MainViewModel, st: RigState) {
     // Value under the finger while the dial's target marker is dragged (display unit).
     var dragging by remember { mutableStateOf<Int?>(null) }
     val toF = { v: Int -> if (unit == TempUnit.F) v else cToF(v) }
+    // A soft tick for each of the last three seconds of a session, so you know it's about to end.
+    val left = if (active) s?.sessionSecondsRemaining ?: 0 else 0
+    LaunchedEffect(left) { if (left in 1..3) tap.fineTick() }
 
     Panel(
         padding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
@@ -229,7 +235,7 @@ private fun BatteryCard(pct: Int?, charging: Boolean, eta: ChargeEstimator.Eta, 
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(pct?.toString() ?: "—", style = Numeric.merge(MaterialTheme.typography.headlineLarge))
+            Text(pct?.let { animatedCount(it).toString() } ?: "—", style = Numeric.merge(MaterialTheme.typography.headlineLarge))
             if (pct != null) Text("%", style = MaterialTheme.typography.titleMedium, color = Palette.TextMid, modifier = Modifier.padding(bottom = 4.dp, start = 1.dp))
         }
         Spacer(Modifier.height(8.dp))
@@ -237,6 +243,7 @@ private fun BatteryCard(pct: Int?, charging: Boolean, eta: ChargeEstimator.Eta, 
             (pct ?: 0) / 100f,
             Brush.horizontalGradient(listOf(level.copy(alpha = 0.75f), level)),
             Modifier.fillMaxWidth().height(6.dp),
+            flowing = charging,
         )
         Spacer(Modifier.height(8.dp))
         Text(
