@@ -56,6 +56,23 @@ class BackupTest {
         a.close(); b.close()
     }
 
+    /** Restore replaces this phone's preset names too, like the library and history: no leftovers. */
+    @Test fun restoreReplacesNames() = runBlocking {
+        val settings = SettingsStore(ctx)
+        val old = memDb()
+        old.presets().setSlotName(SlotName("AA:BB", 1, "Backed up"))
+        val json = Backup(old, settings).export()
+
+        val phone = memDb()
+        phone.presets().setSlotName(SlotName("AA:BB", 1, "Renamed later"))
+        phone.presets().setSlotName(SlotName("AA:BB", 4, "Only on this phone"))
+        Backup(phone, settings).restore(json)
+
+        val names = phone.presets().allSlotNames()
+        assertEquals(listOf("Backed up"), names.map { it.name })
+        old.close(); phone.close()
+    }
+
     @Test fun rejectsOtherFiles() {
         val b = Backup(memDb(), SettingsStore(ctx))
         val e = runCatching { b.summarize("""{"hello":1}""") }.exceptionOrNull()
