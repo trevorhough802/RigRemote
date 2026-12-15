@@ -47,3 +47,14 @@ New features are never built automatically; they're opened as `Proposal:` issues
   was refused and the pin, with its rough location, stayed visible for up to 3 minutes. The pin is
   now removed before signing out, with a 3 s limit so being offline never holds up signing out.
 - Test: `SignOutTest`. No change to anything sent to the rig, and no change to the Firebase rules.
+
+## 2026-12-15 19:00 UTC
+- **Fixed: the "Bluetooth is off" and "Allow Bluetooth" screens could get stuck.** They only
+  re-checked after their own buttons. Turning Bluetooth on from the quick settings, or granting
+  the permission in Android's Settings and coming back, left the screen up until the app was
+  restarted. They now re-check on Bluetooth changes and whenever the app comes back to the front,
+  and reconnect to the remembered rig once both are cleared.
+- **Fixed: "Grant permission" did nothing after two refusals** (Android stops asking). The button
+  now says "Open settings" and goes to the app's permission page, with a line saying where to tap.
+- Test: `BluetoothGateTest` (fails on the old code). No change to anything sent to the rig and no
+  new permissions.
