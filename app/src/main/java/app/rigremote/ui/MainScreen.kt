@@ -96,19 +96,42 @@ private fun MainContent(vm: MainViewModel) {
 
     // ---- permissions & Bluetooth power (skipped in mock mode)
     var permTick by remember { mutableIntStateOf(0) }
+    // After two refusals Android stops showing the request, so "Grant" would silently do nothing:
+    // send the user to the app's settings page instead.
+    var permBlocked by rememberSaveable { mutableStateOf(false) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permTick++
-        vm.repo.autoConnectIfRemembered()
+        val activity = context as? android.app.Activity
+        permBlocked = !BlePermissions.granted(context) && activity != null &&
+            BlePermissions.required.none { p -> activity.shouldShowRequestPermissionRationale(p) }
     }
-    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        permTick++
-        vm.repo.autoConnectIfRemembered()
-    }
+    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permTick++ }
     val permsOk = remember(permTick, settings.mockMode) { settings.mockMode || BlePermissions.granted(context) }
     val btOn = remember(permTick, settings.mockMode, permsOk) { settings.mockMode || (permsOk && BlePermissions.bluetoothOn(context)) }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(Unit) { if (!permsOk) permLauncher.launch(BlePermissions.required) }
+
+    // Re-check when Bluetooth is switched from the quick settings, or on returning from the
+    // system settings, so the gate screens never stay up after the problem is fixed.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { permTick++ }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: Intent) { permTick++ }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    // Once both gates clear, connect to the remembered rig, however they were cleared.
+    var wasBlocked by remember { mutableStateOf(!(permsOk && btOn)) }
+    LaunchedEffect(permsOk, btOn) {
+        if (permsOk && btOn && wasBlocked) vm.repo.autoConnectIfRemembered()
+        wasBlocked = !(permsOk && btOn)
+        if (permsOk) permBlocked = false
+    }
 
     BackHandler(showDebug || showConnect) { showDebug = false; showConnect = false }
 
@@ -139,7 +162,15 @@ private fun MainContent(vm: MainViewModel) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     !permsOk -> PermissionGate(
-                        onGrant = { permLauncher.launch(BlePermissions.required) },
+                        blocked = permBlocked,
+                        onGrant = {
+                            if (permBlocked) runCatching {
+                                context.startActivity(
+                                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            } else permLauncher.launch(BlePermissions.required)
+                        },
                         onMock = { vm.setMockMode(true) },
                     )
                     !btOn -> BluetoothOffGate(
@@ -344,12 +375,14 @@ private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modi
 }
 
 @Composable
-private fun PermissionGate(onGrant: () -> Unit, onMock: () -> Unit) = CenterMessage(
+private fun PermissionGate(blocked: Boolean, onGrant: () -> Unit, onMock: () -> Unit) = CenterMessage(
     icon = RigIcons.Bluetooth,
     title = "Allow Bluetooth",
     body = "Rig Remote talks to your Switch 2 over Bluetooth Low Energy. Android asks for permission to find and connect to nearby devices." +
-        if (android.os.Build.VERSION.SDK_INT < 31) " On this Android version that is the Location permission. Location is never used for anything else." else "",
-    primary = "Grant permission" to onGrant,
+        (if (android.os.Build.VERSION.SDK_INT < 31) " On this Android version that is the Location permission. Location is never used for anything else." else "") +
+        (if (blocked) "\n\nAndroid won't ask again, so allow it in Settings: Permissions → " +
+            (if (android.os.Build.VERSION.SDK_INT < 31) "Location." else "Nearby devices.") else ""),
+    primary = (if (blocked) "Open settings" else "Grant permission") to onGrant,
     secondary = "Try the mock device" to onMock,
 )
 
