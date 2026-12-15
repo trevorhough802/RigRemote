@@ -80,6 +80,7 @@ interface PresetDao {
     @Insert suspend fun insertLibrary(p: List<LibraryPreset>)
     @Upsert suspend fun upsertSlotNames(n: List<SlotName>)
     @Query("DELETE FROM library_presets") suspend fun clearLibrary()
+    @Query("DELETE FROM slot_names") suspend fun clearSlotNames()
 }
 
 @Database(entities = [HeatCycle::class, LibraryPreset::class, SlotName::class], version = 1, exportSchema = false)

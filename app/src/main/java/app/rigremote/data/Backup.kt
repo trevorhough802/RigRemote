@@ -84,6 +84,7 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
         db.withTransaction {
             db.presets().clearLibrary()
             db.presets().insertLibrary(library)
+            db.presets().clearSlotNames()
             db.presets().upsertSlotNames(names)
             db.cycles().clear()
             db.cycles().insertAll(cycles)

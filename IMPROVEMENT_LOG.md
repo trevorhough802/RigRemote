@@ -26,3 +26,10 @@ New features are never built automatically; they're opened as `Proposal:` issues
   Each write made the History list and the battery estimate reload up to 1,000 cycles. Each flag
   is now written once per cycle (in the test: 5 writes in 4.5 s before, 1 now).
 - Test: `CycleTrackerTest.chargingDuringACycleIsWrittenOnce`. No change to anything sent to the rig.
+
+## 2026-12-15 03:00 UTC
+- **Fixed: restoring a backup left old preset names behind.** Restore replaces the preset library
+  and the cycle history, but preset names were only merged, so a name given on this phone that
+  wasn't in the backup survived the restore. Names are now replaced too, matching the rest.
+- Test: `BackupTest.restoreReplacesNames` (fails on the old code). No change to anything sent to the rig.
+- Proposal awaiting the owner: #11 (Quick Settings tile and live session notification).
