@@ -33,3 +33,10 @@ New features are never built automatically; they're opened as `Proposal:` issues
   wasn't in the backup survived the restore. Names are now replaced too, matching the rest.
 - Test: `BackupTest.restoreReplacesNames` (fails on the old code). No change to anything sent to the rig.
 - Proposal awaiting the owner: #11 (Quick Settings tile and live session notification).
+
+## 2026-12-15 08:00 UTC
+- **Fixed: a ghost "In progress" cycle in History.** If Android closed the app mid-cycle and it was
+  reopened within 10 minutes, that cycle stayed "In progress" for good: startup only closed open
+  cycles older than 10 minutes. No cycle can be running when the app starts, so every open one is
+  now closed then (still not counted towards the battery estimate).
+- Test: `OrphanCycleTest` (fails on the old code). No change to anything sent to the rig.

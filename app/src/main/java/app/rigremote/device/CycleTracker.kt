@@ -32,10 +32,7 @@ class CycleTracker(
     private var settleJob: Job? = null
 
     fun start() {
-        scope.launch {
-            val now = System.currentTimeMillis()
-            dao.abandonStale(now, now - 10 * 60_000)
-        }
+        scope.launch { closeOrphans(dao, System.currentTimeMillis()) }
         scope.launch {
             repo.state.collect { st -> onState(st) }
         }
@@ -95,5 +92,14 @@ class CycleTracker(
         }
         if (!active) seenIdle = true
         wasActive = active
+    }
+
+    companion object {
+        /**
+         * Closes every cycle left open by an earlier run of the app (killed mid-cycle). At startup
+         * no cycle can be open yet, so any open row is an orphan, however recent; otherwise it
+         * would show "In progress" in History for good. Orphans stay incomplete and never count.
+         */
+        suspend fun closeOrphans(dao: CycleDao, now: Long) = dao.abandonStale(now, olderThan = Long.MAX_VALUE)
     }
 }
