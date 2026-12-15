@@ -40,3 +40,10 @@ New features are never built automatically; they're opened as `Proposal:` issues
   cycles older than 10 minutes. No cycle can be running when the app starts, so every open one is
   now closed then (still not counted towards the battery estimate).
 - Test: `OrphanCycleTest` (fails on the old code). No change to anything sent to the rig.
+
+## 2026-12-15 13:00 UTC
+- **Fixed (privacy): signing out left your globe pin up.** Sign-out happened first, and only then
+  did the app try to remove the pin; the database only lets a signed-in owner remove theirs, so it
+  was refused and the pin, with its rough location, stayed visible for up to 3 minutes. The pin is
+  now removed before signing out, with a 3 s limit so being offline never holds up signing out.
+- Test: `SignOutTest`. No change to anything sent to the rig, and no change to the Firebase rules.

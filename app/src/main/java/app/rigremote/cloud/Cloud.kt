@@ -7,6 +7,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import app.rigremote.BuildConfig
+import app.rigremote.community.FirebaseCommunity
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
@@ -85,7 +86,13 @@ class Cloud(private val context: Context) {
     }
 
     suspend fun signOut() {
-        auth?.signOut()
+        val uid = auth?.currentUser?.uid
+        signOutSteps(
+            removePresence = {
+                if (uid != null) firestore?.collection(FirebaseCommunity.PRESENCE)?.document(uid)?.delete()?.await()
+            },
+            signOutAuth = { auth?.signOut() },
+        )
         runCatching { CredentialManager.create(context).clearCredentialState(androidx.credentials.ClearCredentialStateRequest()) }
     }
 
@@ -129,4 +136,21 @@ class Cloud(private val context: Context) {
         /** Firestore documents are capped at 1 MiB; leave room for the other fields. */
         const val MAX_BACKUP_BYTES = 1_000_000
     }
+
+}
+
+/**
+ * Takes the globe pin down *before* signing out: the database only lets a signed-in owner delete
+ * their pin, so doing it afterwards was refused and the pin (with its rough location) stayed
+ * visible to others for up to 3 minutes. Offline, the removal can't finish; it gets a short time
+ * limit so it never holds up signing out.
+ */
+internal suspend fun signOutSteps(
+    removePresence: suspend () -> Unit,
+    signOutAuth: () -> Unit,
+    timeoutMs: Long = 3_000,
+) {
+    runCatching { kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { removePresence() } }
+    signOutAuth()
+
 }
