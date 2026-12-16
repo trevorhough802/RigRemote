@@ -48,30 +48,39 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "RigRemote-0.1.${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}-debug.apk"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
+      # Artifacts are a convenience for looking at a run. The repository's artifact storage has a
+      # quota, so keep them briefly, and never let a full quota fail a build whose tests passed.
       - name: Upload APK
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.apk.outputs.name }}
           path: RigRemote-*.apk
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload test results and screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ github.run_number }}
           path: |
             app/build/reports/tests/
             app/build/screenshots/
-          retention-days: 14
+          retention-days: 7
 
+      # Hand the APK to the release job through the build cache, which has its own allowance,
+      # so publishing (and the phones' updates) never depends on the artifact quota.
       - name: Keep the APK for the release job
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v7
+        run: mkdir -p release-apk && cp "${{ steps.apk.outputs.name }}" release-apk/
+
+      - name: Save the APK for the release job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
         with:
-          name: release-apk
-          path: ${{ steps.apk.outputs.name }}
-          retention-days: 1
+          path: release-apk
+          key: release-apk-${{ github.run_id }}-${{ github.run_attempt }}
 
   release:
     # Only after a successful build of main: replace the "latest" pre-release with the new APK.
@@ -81,9 +90,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - name: Get the APK from the build job
+        uses: actions/cache/restore@v6
         with:
-          name: release-apk
+          path: release-apk
+          key: release-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
 
       - name: Publish "latest" release
         env:
@@ -93,7 +105,7 @@ jobs:
         run: |
           # Fixed file name, so the download link never changes:
           # https://github.com/<owner>/<repo>/releases/download/latest/RigRemote-latest.apk
-          cp "$(ls *.apk | head -1)" RigRemote-latest.apk
+          cp "$(ls release-apk/*.apk | head -1)" RigRemote-latest.apk
           # version.json is what the app reads to decide whether to update itself. Its notes are the
           # commit's first line (for a merged pull request, the pull request's title).
           jq -n \
