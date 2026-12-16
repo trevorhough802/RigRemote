@@ -96,11 +96,22 @@ fun cToF(c: Int): Int = (c * 9.0 / 5.0 + 32).roundToInt()
 
 fun ByteArray.toHex(sep: String = " "): String = joinToString(sep) { "%02X".format(it.toInt() and 0xFF) }
 
+/**
+ * Parses hex typed by hand, such as "B2 04 FF B2", "0xB2,0x04" or "B204FFB2".
+ * Returns null instead of guessing when the text is ambiguous: a character that isn't hex, or a
+ * group with an odd number of digits ("A B C D" could mean AB CD or 0A 0B 0C 0D). These bytes go
+ * straight to the rig, so a typo must never turn into a different command.
+ */
 fun parseHex(text: String): ByteArray? {
-    val clean = text.replace(Regex("(0x|0X)"), "").replace(Regex("[^0-9a-fA-F]"), "")
-    if (clean.isEmpty() || clean.length % 2 != 0) return null
+    val groups = text.split(Regex("[\\s,;:]+")).filter { it.isNotEmpty() }
+        .map { g -> if (g.startsWith("0x") || g.startsWith("0X")) g.substring(2) else g }
+    if (groups.isEmpty()) return null
+    if (groups.any { g -> g.isEmpty() || g.length % 2 != 0 || g.any { c -> c !in HEX_DIGITS } }) return null
+    val clean = groups.joinToString("")
     return ByteArray(clean.length / 2) { clean.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 }
+
+private const val HEX_DIGITS = "0123456789abcdefABCDEF"
 
 private fun ByteArray.u8(i: Int): Int = this[i].toInt() and 0xFF
 private fun ByteArray.u16(i: Int): Int = (u8(i) shl 8) or u8(i + 1)

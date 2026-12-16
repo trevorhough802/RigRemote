@@ -58,3 +58,16 @@ New features are never built automatically; they're opened as `Proposal:` issues
   now says "Open settings" and goes to the app's permission page, with a line saying where to tap.
 - Test: `BluetoothGateTest` (fails on the old code). No change to anything sent to the rig and no
   new permissions.
+
+## 2026-12-16 19:00 UTC
+- **Fixed: the debug screen's raw command box could send different bytes than typed.** It removed
+  any character it didn't recognise and re-paired the remaining digits, so "A B C D" went out as
+  AB CD, and a letter O typed for a zero was silently dropped. It now rejects ambiguous input
+  (non-hex characters, or a group with an odd number of digits) and the Send button stays off.
+  This can only send less than before, never something different.
+- Tests: `ProtocolTest.parseHex*` (the rejection test fails on the old code).
+- **Fixed (CI): the repository's artifact storage quota is full,** which failed this PR's build
+  even though every test passed, and would have stopped new releases (the release job got its APK
+  through an artifact). The APK now reaches the release job through the build cache, which has its
+  own allowance; the convenience uploads are kept 7 days instead of 14–30 and can no longer fail a
+  build.
