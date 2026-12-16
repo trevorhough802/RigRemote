@@ -12,6 +12,7 @@ import app.rigremote.protocol.fToC
 import app.rigremote.protocol.parseHex
 import app.rigremote.protocol.toHex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,5 +80,19 @@ class ProtocolTest {
 
     @Test fun crc16KnownVector() {
         assertEquals(0x29B1, Crc16.ccittFalse("123456789".toByteArray()))
+    }
+
+    @Test fun parseHexAcceptsTheUsualWaysOfWritingBytes() {
+        val want = listOf(0xB2, 0x04, 0xFF, 0xB2)
+        for (t in listOf("B2 04 FF B2", "b2 04 ff b2", "B204FFB2", "0xB2,0x04,0xFF,0xB2", "  B2  04\nFF:B2 ", "B204 FFB2")) {
+            assertEquals(t, want, parseHex(t)!!.map { it.toInt() and 0xFF })
+        }
+    }
+
+    @Test fun parseHexRejectsAmbiguousInputInsteadOfGuessing() {
+        // Each of these used to be "repaired" into different bytes than were meant.
+        for (t in listOf("A B C D", "B2 4 FF B2", "B2 O4 FF", "B2 G4", "B2-04", "0x", "", "   ")) {
+            assertNull(t, parseHex(t))
+        }
     }
 }
