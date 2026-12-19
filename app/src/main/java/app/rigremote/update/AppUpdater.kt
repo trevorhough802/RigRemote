@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -75,6 +77,11 @@ class AppUpdater(
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     private var lastCheck = 0L
+    /**
+     * One check at a time. The live loop, the 15-minute worker and the "new build" push can all
+     * fire together; without this they'd download into the same file at once.
+     */
+    private val checking = Mutex()
     @Volatile private var job: Job? = null
     private val dir get() = File(context.cacheDir, "updates").apply { mkdirs() }
     private fun apkFile(r: AppRelease) = File(dir, "RigRemote-${r.versionCode}.apk")
@@ -110,7 +117,7 @@ class AppUpdater(
         val s = _state.value
         if (!userAsked && (s is UpdateState.Ready || s is UpdateState.Installing || s is UpdateState.NeedsConfirmation)) return
         if (userAsked) _state.value = UpdateState.Checking
-        job = scope.launch(Dispatchers.IO) { runCheck(userAsked) }
+        job = scope.launch(Dispatchers.IO) { checking.withLock { runCheck(userAsked) } }
     }
 
     /**
@@ -119,13 +126,16 @@ class AppUpdater(
      */
     suspend fun checkAndInstall(sessionActive: Boolean) {
         if (!enabled) return
-        job?.join()
-        if (_state.value !is UpdateState.Ready) withContext(Dispatchers.IO) { runCheck(userAsked = false) }
+        checking.withLock {
+            if (_state.value !is UpdateState.Ready) withContext(Dispatchers.IO) { runCheck(userAsked = false) }
+        }
         val r = (_state.value as? UpdateState.Ready)?.release ?: return
         if (settings.current().autoInstallUpdates && !sessionActive && !foreground && hasInstallPermission() && canInstallSilently()) install(r)
     }
 
     private suspend fun runCheck(userAsked: Boolean) {
+        // Another check may have finished the job while this one waited its turn.
+        if (!userAsked && _state.value is UpdateState.Ready) return
         if (!(isOnline?.invoke() ?: online())) {
             if (userAsked) _state.value = UpdateState.Failed("You're offline")
             return
@@ -180,7 +190,10 @@ class AppUpdater(
             part.delete()
             throw IOException("Download didn't match its checksum")
         }
-        part.renameTo(file)
+        if (!part.renameTo(file)) {
+            part.delete()
+            throw IOException("Couldn't save the download")
+        }
         _state.value = UpdateState.Ready(r)
     }
 

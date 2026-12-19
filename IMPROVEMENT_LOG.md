@@ -71,3 +71,13 @@ New features are never built automatically; they're opened as `Proposal:` issues
   through an artifact). The APK now reaches the release job through the build cache, which has its
   own allowance; the convenience uploads are kept 7 days instead of 14–30 and can no longer fail a
   build.
+
+## 2026-12-19 19:00 UTC
+- **Fixed: an update could be lost when two update checks overlapped.** The once-a-minute check,
+  the 15-minute background check and the "new build" push could run at the same moment, and each
+  downloaded the new APK into the same file. One would wipe the other's half-finished download, so
+  the update was dropped (or, with unlucky timing, a broken file was marked ready and failed to
+  install). Checks now take turns: the second one waits and finds the update already downloaded.
+  A download that can't be saved now reports an error instead of claiming to be ready.
+- Test: `AppUpdaterTest.overlappingChecksDownloadOnceAndKeepTheFileIntact` (fails on the old code).
+  No change to anything sent to the rig.
