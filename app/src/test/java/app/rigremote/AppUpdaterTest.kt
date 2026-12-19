@@ -38,6 +38,8 @@ class AppUpdaterTest {
     private var authOnStorage: String? = null
     @Volatile private var notModified = 0
     @Volatile private var storageHits = 0
+    @Volatile private var apkDownloads = 0
+    @Volatile private var apkDelayMs = 0L
     private val base get() = "http://127.0.0.1:${server.address.port}"
 
     @Before fun start() {
@@ -68,11 +70,24 @@ class AppUpdaterTest {
             authOnStorage = ex.requestHeaders.getFirst("Authorization")
             storageHits++
             val body = when (ex.requestURI.path.substringAfterLast('/')) {
-                "1" -> apk
+                "1" -> { apkDownloads++; apk }
                 else -> """{"versionCode":$publishedVersion,"versionName":"0.1.$publishedVersion-debug","sha256":"$publishedSha","notes":"Redesign"}""".toByteArray()
             }
-            ex.sendResponseHeaders(200, body.size.toLong()); ex.responseBody.use { it.write(body) }
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { out ->
+                if (body === apk && apkDelayMs > 0) {
+                    // A slow phone connection: the APK arrives in pieces over [apkDelayMs].
+                    val pieces = 10
+                    val size = (body.size + pieces - 1) / pieces
+                    for (i in 0 until pieces) {
+                        val from = i * size
+                        out.write(body, from, minOf(size, body.size - from)); out.flush()
+                        Thread.sleep(apkDelayMs / pieces)
+                    }
+                } else out.write(body)
+            }
         }
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         server.start()
     }
 
@@ -151,6 +166,29 @@ class AppUpdaterTest {
         val s = u.await()
         assertTrue("$s", s is UpdateState.Ready)
         assertEquals(10, (s as UpdateState.Ready).release.versionCode)
+    }
+
+    /**
+     * A "new build" push can arrive while the once-a-minute check is already downloading. The two
+     * used to download into the same file at once, which could leave a corrupted update marked
+     * ready. Now they take turns: one download, and the file on disk is the published APK.
+     */
+    @Test fun overlappingChecksDownloadOnceAndKeepTheFileIntact() {
+        apkDelayMs = 1_500
+        val u = updater(installed = 5)
+        val push = Thread { runBlocking { u.checkAndInstall(sessionActive = true) } }.apply { start() }
+        val end = System.currentTimeMillis() + 10_000
+        while (u.state.value !is UpdateState.Downloading && System.currentTimeMillis() < end) Thread.sleep(5)
+        assertTrue("push check should be downloading", u.state.value is UpdateState.Downloading)
+        u.check(userAsked = false) // the live check comes round mid-download
+        push.join(15_000)
+        val s = u.await()
+        assertTrue("$s", s is UpdateState.Ready)
+        assertEquals("the APK should be downloaded once", 1, apkDownloads)
+        val files = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "updates").listFiles()!!
+        val apkFile = files.single { it.name == "RigRemote-9.apk" }
+        assertTrue("the ready file must be the published APK", apk.contentEquals(apkFile.readBytes()))
+        assertTrue("no leftover partial download", files.none { it.name.endsWith(".part") })
     }
 
     @Test fun parsesReleaseAssets() {
