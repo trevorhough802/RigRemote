@@ -130,6 +130,26 @@ fun SettingsScreen(vm: MainViewModel, onOpenDebug: () -> Unit, onScan: () -> Uni
             ) { vm.setVibrateOnCharger(it) }
         }
 
+        Group("Session alerts") {
+            ToggleRow(
+                "Vibrate", settings.alertVibrate,
+                subtitle = "Three taps at temperature, two pulses 5 seconds before the hold ends",
+                icon = RigIcons.Vibrate, iconTint = Palette.Ember,
+            ) { vm.setAlertVibrate(it) }
+            Divider()
+            ToggleRow(
+                "Sound", settings.alertSound,
+                subtitle = "Your phone's notification sound for the same two moments",
+                icon = RigIcons.Bell, iconTint = Palette.Ember,
+            ) { vm.setAlertSound(it) }
+            Divider()
+            ToggleRow(
+                "Live notification", settings.sessionNotification,
+                subtitle = "Temperature and time left with +10s and Stop buttons, while a heat cycle runs",
+                icon = RigIcons.Timer, iconTint = Palette.Cool,
+            ) { vm.setSessionNotification(it) }
+        }
+
         Group("Community") { CommunitySettings(vm) }
 
         Group("Connection") {

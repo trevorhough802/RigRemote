@@ -77,7 +77,7 @@ interface PresetDao {
 
     @Query("SELECT * FROM library_presets") suspend fun allLibrary(): List<LibraryPreset>
     @Query("SELECT * FROM slot_names") suspend fun allSlotNames(): List<SlotName>
-    @Insert suspend fun insertLibrary(p: List<LibraryPreset>)
+    @Insert suspend fun insertLibrary(p: List<LibraryPreset>): List<Long>
     @Upsert suspend fun upsertSlotNames(n: List<SlotName>)
     @Query("DELETE FROM library_presets") suspend fun clearLibrary()
     @Query("DELETE FROM slot_names") suspend fun clearSlotNames()

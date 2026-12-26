@@ -130,7 +130,6 @@ fun Speedometer(
         if (!active) reached = false
         if (near && !reached) {
             reached = true
-            tap.confirm()
             reachedPulse.snapTo(1f)
             reachedPulse.animateTo(0f, tween(1400))
         }

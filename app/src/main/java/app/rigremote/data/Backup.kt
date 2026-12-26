@@ -25,6 +25,7 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
         root.put("library", JSONArray(db.presets().allLibrary().map {
             JSONObject().put("name", it.name).put("tempF", it.tempF).put("tempC", it.tempC)
                 .put("hold", it.holdSeconds).put("profile", it.profileId).put("createdAt", it.createdAt)
+                .apply { s.favorites.indexOf(it.id).takeIf { i -> i >= 0 }?.let { i -> put("favorite", i) } }
         }))
         root.put("slotNames", JSONArray(db.presets().allSlotNames().map {
             JSONObject().put("device", it.deviceAddress).put("slot", it.slot).put("name", it.name)
@@ -45,6 +46,8 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
             .put("showGlobe", s.showGlobe).put("joinGlobe", s.joinGlobe)
             .putOpt("communityName", s.communityName)
             .put("autoCloudBackup", s.autoCloudBackup)
+            .put("alertVibrate", s.alertVibrate).put("alertSound", s.alertSound)
+            .put("sessionNotification", s.sessionNotification)
             .putOpt("chargeRateLow", s.chargeRates.low).putOpt("chargeRateHigh", s.chargeRates.high))
         return root.toString(2)
     }
@@ -62,7 +65,8 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
     /** Replaces this phone's library, names and history with the backup's, and applies its preferences. */
     suspend fun restore(json: String): Summary {
         val root = parse(json)
-        val library = root.optJSONArray("library").objects().map {
+        val libraryJson = root.optJSONArray("library").objects()
+        val library = libraryJson.map {
             LibraryPreset(
                 name = it.getString("name"), tempF = it.getInt("tempF"), tempC = it.getInt("tempC"),
                 holdSeconds = it.getInt("hold"), profileId = it.getInt("profile"),
@@ -81,14 +85,19 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
                 liveAdjusted = it.optBoolean("liveAdjusted"),
             )
         }
+        var favs: List<Long> = emptyList()
         db.withTransaction {
             db.presets().clearLibrary()
-            db.presets().insertLibrary(library)
+            val ids = db.presets().insertLibrary(library)
+            // Favourites are kept by position in the backup, since ids change on a new phone.
+            favs = libraryJson.mapIndexedNotNull { i, o -> if (o.has("favorite")) o.getInt("favorite") to ids[i] else null }
+                .sortedBy { it.first }.map { it.second }
             db.presets().clearSlotNames()
             db.presets().upsertSlotNames(names)
             db.cycles().clear()
             db.cycles().insertAll(cycles)
         }
+        settings.setFavorites(favs)
         root.optJSONObject("settings")?.let { s ->
             if (s.has("lastAddress")) settings.setLastDevice(s.getString("lastAddress"), s.optString("lastName").ifEmpty { null })
             if (s.has("autoReconnect")) settings.setAutoReconnect(s.getBoolean("autoReconnect"))
@@ -103,6 +112,9 @@ class Backup(private val db: AppDatabase, private val settings: SettingsStore) {
             if (s.has("joinGlobe")) settings.setJoinGlobe(s.getBoolean("joinGlobe"))
             if (s.has("communityName")) settings.setCommunityName(s.getString("communityName"))
             if (s.has("autoCloudBackup")) settings.setAutoCloudBackup(s.getBoolean("autoCloudBackup"))
+            if (s.has("alertVibrate")) settings.setAlertVibrate(s.getBoolean("alertVibrate"))
+            if (s.has("alertSound")) settings.setAlertSound(s.getBoolean("alertSound"))
+            if (s.has("sessionNotification")) settings.setSessionNotification(s.getBoolean("sessionNotification"))
             settings.setChargeRates(ChargeEstimator.Rates(s.optDoubleOrNull("chargeRateLow"), s.optDoubleOrNull("chargeRateHigh")))
         }
         return Summary(library.size, names.size, cycles.size)

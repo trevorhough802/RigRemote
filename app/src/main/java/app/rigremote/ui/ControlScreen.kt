@@ -203,12 +203,17 @@ private fun HeroCard(vm: MainViewModel, st: RigState) {
         }
         Spacer(Modifier.height(14.dp))
         if (active) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RigButton(
-                    "Stop", { vm.repo.stopSession() }, Modifier.weight(1f), kind = ButtonKind.Danger,
-                    icon = RigIcons.Power, height = 58.dp, haptic = { it.reject() },
-                )
-                RigButton("+${EXTEND_STEP_S}s", { vm.repo.extendSession() }, kind = ButtonKind.Secondary, icon = RigIcons.Timer, height = 58.dp)
+            val liveDisp = live
+            val targetDisp = target?.let { if (unit == TempUnit.F) it else fToC(it) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                SessionTimerRing(s?.sessionSecondsRemaining ?: 0, sessionPhase(liveDisp, targetDisp), Modifier.size(128.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RigButton(
+                        "Stop", { vm.repo.stopSession() }, Modifier.fillMaxWidth(), kind = ButtonKind.Danger,
+                        icon = RigIcons.Power, height = 56.dp, haptic = { it.reject() },
+                    )
+                    RigButton("+${EXTEND_STEP_S}s", { vm.repo.extendSession() }, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, icon = RigIcons.Timer, height = 52.dp)
+                }
             }
         } else {
             RigButton(
