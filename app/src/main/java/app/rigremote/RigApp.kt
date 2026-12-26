@@ -34,6 +34,7 @@ class RigApp : Application() {
     lateinit var haptics: PhoneHaptics
     lateinit var charge: ChargeMonitor
     lateinit var alerts: SessionAlerts
+    lateinit var remote: app.rigremote.remote.RemoteSurfaces
     lateinit var updater: AppUpdater
     lateinit var cloud: Cloud
     lateinit var community: CommunityService
@@ -51,6 +52,7 @@ class RigApp : Application() {
         haptics = PhoneHaptics(this)
         charge = ChargeMonitor(repo, settings, haptics, appScope).also { it.start() }
         alerts = SessionAlerts(repo, settings, haptics, SystemAlertSound(this), appScope).also { it.start() }
+        remote = app.rigremote.remote.RemoteSurfaces(this, repo, settings, appScope).also { it.start() }
         updater = AppUpdater(this, settings, appScope)
         cloud = Cloud(this)
         community = if (cloud.app != null) FirebaseCommunity(cloud) else PreviewCommunity()

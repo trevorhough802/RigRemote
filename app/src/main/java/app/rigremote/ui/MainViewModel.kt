@@ -227,6 +227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAlertVibrate(v: Boolean) = viewModelScope.launch { settingsStore.setAlertVibrate(v) }
     fun setAlertSound(v: Boolean) = viewModelScope.launch { settingsStore.setAlertSound(v) }
     fun setSessionNotification(v: Boolean) = viewModelScope.launch { settingsStore.setSessionNotification(v) }
+    fun remoteCanNotify(): Boolean = (getApplication<RigApp>()).remote.canNotify()
     fun setAllowLongHold(v: Boolean) = viewModelScope.launch { settingsStore.setAllowLongHold(v) }
     fun setAutoInstallUpdates(v: Boolean) = viewModelScope.launch { settingsStore.setAutoInstallUpdates(v) }
     fun setGithubToken(v: String?) = viewModelScope.launch { settingsStore.setGithubToken(v); updater.check() }

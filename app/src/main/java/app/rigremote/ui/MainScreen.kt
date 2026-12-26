@@ -105,6 +105,17 @@ private fun MainContent(vm: MainViewModel) {
             BlePermissions.required.none { p -> activity.shouldShowRequestPermissionRationale(p) }
     }
     val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permTick++ }
+    // Android 13+: ask for notifications the first time a heat cycle starts, for the live notification.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var askedNotif by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(st.sessionActive, settings.sessionNotification) {
+        if (st.sessionActive && settings.sessionNotification && !askedNotif && android.os.Build.VERSION.SDK_INT >= 33 &&
+            !vm.remoteCanNotify()
+        ) {
+            askedNotif = true
+            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val permsOk = remember(permTick, settings.mockMode) { settings.mockMode || BlePermissions.granted(context) }
     val btOn = remember(permTick, settings.mockMode, permsOk) { settings.mockMode || (permsOk && BlePermissions.bluetoothOn(context)) }
 
