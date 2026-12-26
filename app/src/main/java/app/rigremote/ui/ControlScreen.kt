@@ -83,6 +83,7 @@ fun ControlScreen(vm: MainViewModel) {
         }
 
         HeroCard(vm, st)
+        FavoritesRow(vm, st)
         LiveTempCard(vm, st)
 
         // ---- preset picker
@@ -427,4 +428,41 @@ fun TempEntryDialog(unit: TempUnit, initial: Int?, onDismiss: () -> Unit, onSet:
         confirmButton = { RigButton("Set", { v?.let(onSet) }, kind = ButtonKind.Primary, enabled = valid) },
         dismissButton = { RigButton("Cancel", onDismiss, kind = ButtonKind.Ghost) },
     )
+}
+
+/** Pinned library presets: one tap switches to it and starts heating (or retargets a running cycle). */
+@Composable
+private fun FavoritesRow(vm: MainViewModel, st: RigState) {
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    if (favorites.isEmpty()) return
+    val unit = st.unit
+    val active = st.sessionActive
+    val tap = rememberTap()
+    Column {
+        Row(Modifier.padding(start = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Eyebrow("Quick start", Modifier.weight(1f))
+            Text(if (active) "Tap to switch this session" else "Tap to heat", style = MaterialTheme.typography.bodySmall, color = Palette.TextLo)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            favorites.forEach { p ->
+                val enabled = st.connected && st.status != null
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .pressable(enabled = enabled, shape = RoundedCornerShape(20.dp)) { tap.confirm(); vm.quickStart(p) }
+                        .glass(RoundedCornerShape(20.dp))
+                        .padding(vertical = 14.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(RigIcons.FlameSolid, null, tint = Palette.Ember.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        tempValue(p.tempF, unit) + "°", style = Numeric.merge(MaterialTheme.typography.titleLarge), fontWeight = FontWeight.ExtraBold,
+                        color = if (enabled) Palette.TextHi else Palette.TextLo,
+                    )
+                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = Palette.TextMid)
+                }
+            }
+        }
+    }
 }

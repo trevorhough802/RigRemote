@@ -568,6 +568,24 @@ class RigRepository(
 
     // ------------------------------------------------------------------ presets / device
 
+    /**
+     * One-tap favourite. During a heat cycle it only changes this session's temperature. Otherwise
+     * it uses a rig preset that already matches, or writes the favourite into the active slot,
+     * then starts heating. Returns the slot used, or null if nothing was done.
+     */
+    suspend fun quickStart(tempF: Int, holdSeconds: Int, profile: HeatingProfile): Int? {
+        val st = _state.value
+        val s = st.status ?: return null
+        if (!st.connected) return null
+        if (s.sessionActive) { setLiveTarget(tempF); return s.preset }
+        val match = st.presets.values.firstOrNull { it.tempF == tempF && it.holdSeconds == holdSeconds && it.profileId == profile.id }
+        val slot = match?.slot ?: s.preset.coerceIn(1, 5)
+        if (match == null && !savePresetToDevice(slot, tempF, holdSeconds, profile)) return null
+        selectPreset(slot).join()
+        startSession().join()
+        return slot
+    }
+
     /** Writes a preset into a device slot: temperature, hold time, then heating profile. */
     suspend fun savePresetToDevice(slot: Int, tempF: Int, holdSeconds: Int, profile: HeatingProfile): Boolean {
         require(slot in 1..5)

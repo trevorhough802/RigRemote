@@ -192,6 +192,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateLibrary(p: LibraryPreset) = viewModelScope.launch { db.presets().upsert(p) }
     fun deleteLibrary(id: Long) = viewModelScope.launch { db.presets().delete(id) }
 
+    /** Pinned library presets, in pin order (deleted ones drop out). */
+    val favorites: StateFlow<List<LibraryPreset>> = combine(settings, library) { s, lib ->
+        val byId = lib.associateBy { it.id }
+        s.favorites.mapNotNull { byId[it] }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun toggleFavorite(id: Long) = viewModelScope.launch {
+        val now = settingsStore.current().favorites
+        settingsStore.setFavorites(if (id in now) now - id else (now + id).takeLast(app.rigremote.data.MAX_FAVORITES))
+    }
+
+    fun quickStart(p: LibraryPreset) = viewModelScope.launch {
+        val wasActive = state.value.sessionActive
+        val slot = repo.quickStart(p.tempF, p.holdSeconds, HeatingProfile.of(p.profileId) ?: HeatingProfile.STEADY) ?: return@launch
+        if (!wasActive) renameSlot(slot, p.name)
+    }
+
     fun loadLibraryIntoSlot(p: LibraryPreset, slot: Int, activate: Boolean) = viewModelScope.launch {
         renameSlot(slot, p.name)
         val ok = repo.savePresetToDevice(slot, p.tempF, p.holdSeconds, HeatingProfile.of(p.profileId) ?: HeatingProfile.STEADY)
