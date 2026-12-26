@@ -81,3 +81,13 @@ New features are never built automatically; they're opened as `Proposal:` issues
   A download that can't be saved now reports an error instead of claiming to be ready.
 - Test: `AppUpdaterTest.overlappingChecksDownloadOnceAndKeepTheFileIntact` (fails on the old code).
   No change to anything sent to the rig.
+
+## 2026-12-26 16:00 UTC
+- **Updated libraries** to their latest stable releases: AndroidX Core 1.20.0, Activity Compose
+  1.13.1 and KSP 2.3.16 (bug fixes; no app behaviour changes). Everything else was already current.
+- Checked, nothing to change: reconnect back-off, charger alerts, the cycles-left estimator,
+  backup restore (temperatures and hold times are clamped before anything reaches the rig) and the
+  dial's screen-reader support.
+- **Noted for the owner (firmware path, not changed automatically):** a firmware download is only
+  checksum-checked when the update server lists a checksum. It does today, but if it ever didn't,
+  a wrong file (e.g. a Wi-Fi sign-in page) could be sent to the rig. Raised as a proposal.
