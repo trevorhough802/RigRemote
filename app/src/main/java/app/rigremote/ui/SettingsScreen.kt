@@ -251,11 +251,16 @@ private fun FirmwareSection(vm: MainViewModel) {
             Divider()
             Spacer(Modifier.height(10.dp))
             Text("Update ${fw.latestVersion} is available", style = MaterialTheme.typography.titleSmall, color = Palette.Cool)
-            Text("Installing is optional; the app works the same either way.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMid)
+            val verifiable = FirmwareManager.verifiable(fw.sha256)
+            Text(
+                if (verifiable) "Installing is optional; the app works the same either way."
+                else "It can't be installed from this app: the update server didn't give a checksum to verify it with.",
+                style = MaterialTheme.typography.bodySmall, color = if (verifiable) Palette.TextMid else Palette.Warn,
+            )
             Spacer(Modifier.height(10.dp))
             RigButton(
                 "Install update…", { confirm = true }, kind = ButtonKind.Primary, icon = RigIcons.Download, height = 44.dp,
-                enabled = ota !is OtaState.Sending && ota !is OtaState.Downloading,
+                enabled = verifiable && ota !is OtaState.Sending && ota !is OtaState.Downloading,
             )
             Spacer(Modifier.height(10.dp))
         }

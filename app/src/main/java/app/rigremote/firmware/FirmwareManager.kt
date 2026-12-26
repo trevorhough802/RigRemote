@@ -57,6 +57,28 @@ class FirmwareManager(
         private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
         private const val BLOCK = 16
         private const val ACK_EVERY = 128
+        /** The Switch 2 image is about 190 KB; anything far outside this range isn't firmware. */
+        const val MIN_IMAGE = 16 * 1024
+        const val MAX_IMAGE = 4 * 1024 * 1024
+
+        /**
+         * Why [bytes] must not be sent to the rig, or null when it's safe: it has to match the
+         * update server's checksum and look like a firmware image rather than, say, a Wi-Fi
+         * sign-in page that answered the download.
+         */
+        fun rejectReason(bytes: ByteArray, expectedSha: String?): String? {
+            if (expectedSha == null || !expectedSha.matches(Regex("[0-9a-fA-F]{64}"))) return "The update server didn't give a checksum, so the firmware can't be verified"
+            if (bytes.size < MIN_IMAGE || bytes.size > MAX_IMAGE) return "The download isn't a firmware file (${bytes.size} bytes)"
+            val head = bytes.take(64).map { it.toInt().toChar() }.dropWhile { it.isWhitespace() || it == '\uFEFF' }
+            if (head.firstOrNull() == '<' || head.firstOrNull() == '{') return "The download is a web page, not firmware. Are you on a Wi-Fi network that needs signing in?"
+            if (!sha256(bytes).equals(expectedSha, ignoreCase = true)) return "The download doesn't match its checksum"
+            return null
+        }
+
+        private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+        /** True when the saved update can be installed at all (it has a usable checksum). */
+        fun verifiable(sha: String?) = sha != null && sha.matches(Regex("[0-9a-fA-F]{64}"))
 
         /** "SW2-261202" → 261202 (YYMMDD), or null. */
         fun dateCode(v: String?): Int? = v?.substringAfter('-', "")?.take(6)?.toIntOrNull()
@@ -126,11 +148,15 @@ class FirmwareManager(
         } finally { c.disconnect() }
     }
 
-    private suspend fun download(url: String, expectedSha: String?): ByteArray = withContext(Dispatchers.IO) {
-        val name = url.substringAfterLast('/')
+    /** Internal (not private) so tests can run it against a local server. */
+    internal suspend fun download(url: String, expectedSha: String?): ByteArray = withContext(Dispatchers.IO) {
+        if (!verifiable(expectedSha)) error(rejectReason(ByteArray(0), expectedSha)!!)
+        val name = url.substringAfterLast('/').filter { it.isLetterOrDigit() || it in "-_." }.ifEmpty { "image.bin" }
         val cached = File(context.cacheDir, "fw-$name")
-        if (cached.exists() && (expectedSha == null || sha256(cached.readBytes()).equals(expectedSha, true))) {
-            return@withContext cached.readBytes()
+        if (cached.exists()) {
+            val saved = cached.readBytes()
+            if (rejectReason(saved, expectedSha) == null) return@withContext saved
+            cached.delete()
         }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8_000; c.readTimeout = 15_000
@@ -143,17 +169,16 @@ class FirmwareManager(
                 while (true) {
                     val n = ins.read(buf); if (n < 0) break
                     out.write(buf, 0, n)
+                    if (out.size() > MAX_IMAGE) error("The download isn't a firmware file (too large)")
                     _ota.value = OtaState.Downloading((out.size() * 100 / total).coerceAtMost(100))
                 }
             }
             val bytes = out.toByteArray()
-            if (expectedSha != null && !sha256(bytes).equals(expectedSha, true)) error("Checksum mismatch: download corrupted")
+            rejectReason(bytes, expectedSha)?.let { error(it) }
             cached.writeBytes(bytes)
             bytes
         } finally { c.disconnect() }
     }
-
-    private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
     /** Preconditions shown to the user before they can confirm. Empty = OK to install. */
     fun blockers(): List<String> {
@@ -172,6 +197,7 @@ class FirmwareManager(
         scope.launch {
             val fw = settings.current().fw
             val url = fw.url ?: run { _ota.value = OtaState.Failed("No firmware found. Check for updates first."); return@launch }
+            if (!verifiable(fw.sha256)) { _ota.value = OtaState.Failed(rejectReason(ByteArray(0), fw.sha256)!!); return@launch }
             val image = try {
                 _ota.value = OtaState.Downloading(0)
                 download(url, fw.sha256)
@@ -185,6 +211,7 @@ class FirmwareManager(
 
     /** Internal (not private) so tests can run it against the mock rig. */
     internal suspend fun transfer(raw: ByteArray): OtaState {
+        if (raw.isEmpty()) return OtaState.Failed("Nothing to send")
         val size = (raw.size + BLOCK - 1) / BLOCK * BLOCK
         val image = ByteArray(size) { if (it < raw.size) raw[it] else 0xFF.toByte() }
         val blocks = size / BLOCK
