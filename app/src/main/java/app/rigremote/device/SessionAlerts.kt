@@ -97,7 +97,6 @@ class SessionAlerts(
                     _alerts.tryEmit(a)
                     if (cfg.alertVibrate) if (a == SessionAlert.READY) haptics.ready() else haptics.ending()
                     if (cfg.alertSound) sound.play()
-                    repo.notify(if (a == SessionAlert.READY) "At temperature" else "${SessionAlertLogic.ENDING_AT_S} seconds left")
                 }
             }
         }

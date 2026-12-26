@@ -153,8 +153,9 @@ private fun StatTile(label: String, value: String, caption: String, modifier: Mo
  */
 @Composable
 private fun DailyBars(days: List<DayCount>) {
-    val max = days.maxOf { it.dabs }.coerceAtLeast(1)
-    var picked by remember(days) { mutableStateOf(days.indexOfLast { it.dabs == max }) }
+    // At least 4 on the scale, so a single dab doesn't fill the whole chart.
+    val max = days.maxOf { it.dabs }.coerceAtLeast(4)
+    var picked by remember(days) { mutableStateOf(days.indices.maxByOrNull { days[it].dabs * 100 + it } ?: days.lastIndex) }
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, tween(700)) }
     val tap = rememberTap()

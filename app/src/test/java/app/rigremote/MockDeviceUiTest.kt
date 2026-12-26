@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import app.rigremote.data.LibraryPreset
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -103,7 +104,19 @@ class MockDeviceUiTest {
         waitFor { repo.state.value.connected && repo.state.value.status != null && repo.state.value.presets.size >= 6 }
         waitText("Start heat cycle")
         waitFor { repo.state.value.analytics != null }
+        // Pin three library presets so the Home screen shows its quick-start chips.
+        runBlocking {
+            val ids = listOf(
+                LibraryPreset(name = "Low & slow", tempF = 470, tempC = 243, holdSeconds = 45, profileId = HeatingProfile.STEADY.id),
+                LibraryPreset(name = "Daily", tempF = 520, tempC = 271, holdSeconds = 30, profileId = HeatingProfile.STEADY.id),
+                LibraryPreset(name = "Big rip", tempF = 580, tempC = 304, holdSeconds = 25, profileId = HeatingProfile.STEADY.id),
+            ).map { app.db.presets().upsert(it) }
+            app.settings.setFavorites(ids)
+        }
+        waitText("QUICK START")
         shot("02_control_idle")
+        rule.onNodeWithText("QUICK START").scroll()
+        shot("02a_control_favorites")
         assertEquals(412, repo.state.value.analytics?.totalHeatingCycles)
 
         // ---- drag the dial's target marker (driven through its slider semantics): idle → saves the active preset
@@ -146,6 +159,9 @@ class MockDeviceUiTest {
         rule.onNodeWithText("Start heat cycle").scroll().tap()
         waitFor { repo.state.value.status?.sessionActive == true }
         waitText("Heating")
+        waitText("sec left", 20_000) // at temperature: the hold countdown ring
+        rule.onNodeWithText("Stop").scroll()
+        shot("03a_control_heating_ring")
         val presetF = repo.state.value.presets[1]!!.tempF
         assertEquals(450, presetF)
 
@@ -198,13 +214,17 @@ class MockDeviceUiTest {
         repo.stopSession()
         waitFor(6_000) { repo.state.value.status?.sessionActive == false }
 
+        // ---- insights: stats, then the log
+        rule.onNodeWithText("Insights").performClick()
+        waitText("DABS PER DAY")
+        shot("09a_stats")
         rule.onNodeWithText("History").performClick()
         waitText("Cycle log")
         waitFor(6_000) { runBlocking { app.db.cycles().get(1) != null } }
         shot("09_history")
 
         // ---- community: leaderboard (preview people + you, from the mock's dab count)
-        rule.onNodeWithText("Social").performClick()
+        rule.onNodeWithText("Community").performClick()
         waitText("YOUR RANK")
         waitText("AROUND YOU")
         waitText("YOU")
@@ -217,15 +237,15 @@ class MockDeviceUiTest {
         rule.mainClock.advanceTimeBy(1_500)
         shot("09d_globe")
 
-        // hiding a section also takes you off it; hiding both removes the tab
+        // hiding a section also takes you off it; hiding both removes the Community view
         runBlocking { app.settings.setShowLeaderboard(false) }
         waitFor { runBlocking { app.settings.current() }.let { !it.joinLeaderboard && !it.showLeaderboard } }
         waitFor { rule.onAllNodesWithText("Leaderboard").fetchSemanticsNodes().isEmpty() }
         runBlocking { app.settings.setShowGlobe(false) }
-        waitFor { rule.onAllNodesWithText("Social").fetchSemanticsNodes().isEmpty() }
-        waitText("Start heat cycle") // fell back to the Control tab
+        waitFor { rule.onAllNodesWithText("Community").fetchSemanticsNodes().isEmpty() }
+        waitText("DABS PER DAY") // fell back to Stats
         runBlocking { app.settings.setShowLeaderboard(true); app.settings.setJoinLeaderboard(true); app.settings.setShowGlobe(true) }
-        waitText("Social")
+        waitText("Community")
 
         // ---- settings + rename
         rule.onNodeWithText("Settings").performClick()

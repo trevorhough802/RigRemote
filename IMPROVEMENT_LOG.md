@@ -81,3 +81,10 @@ New features are never built automatically; they're opened as `Proposal:` issues
   A download that can't be saved now reports an error instead of claiming to be ready.
 - Test: `AppUpdaterTest.overlappingChecksDownloadOnceAndKeepTheFileIntact` (fails on the old code).
   No change to anything sent to the rig.
+
+## 2026-12-26 20:30 UTC — features + dark glass (owner request)
+- Approved proposals: #11 (live heat-cycle notification with +10s/Stop, Quick Settings tile) and #19 (refuse firmware that can't be verified by checksum/size).
+- New: session timer ring, at-temperature and hold-ending alerts (vibrate/sound, toggles in Settings), home-screen widget, quick-start favourites (★ a library preset), Insights tab (stats + history + community).
+- Restyle: dark glass cards, ambient glow background, bigger type, 5 tabs (Home, Lights, Presets, Insights, Settings).
+- New permission: POST_NOTIFICATIONS (asked the first time a heat cycle starts). No new network hosts.
+- Tests: 70 pass (new: FirmwareVerifyTest, UsageStatsTest, RemoteControlsTest).
