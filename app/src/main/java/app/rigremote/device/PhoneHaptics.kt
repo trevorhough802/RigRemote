@@ -29,6 +29,12 @@ class PhoneHaptics(context: Context) {
 
     fun chargerDisconnected() = play("unplugged", longArrayOf(0, 260), intArrayOf(0, 200))
 
+    /** At temperature: three quick taps, rising. */
+    fun ready() = play("ready", longArrayOf(0, 40, 70, 40, 70, 60), intArrayOf(0, 120, 0, 180, 0, 255))
+
+    /** Hold about to end: two firm pulses. */
+    fun ending() = play("ending", longArrayOf(0, 150, 120, 150), intArrayOf(0, 220, 0, 220))
+
     private fun play(name: String, timings: LongArray, amplitudes: IntArray) {
         lastPattern = name
         val v = vibrator ?: return

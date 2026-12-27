@@ -63,6 +63,14 @@ data class AppSettings(
     /** Back up to your Google account by itself (at most daily, when you close the app). */
     val autoCloudBackup: Boolean = true,
     val lastCloudBackup: Long = 0,
+    /** Vibrate when the coil reaches temperature and when the hold is about to end. */
+    val alertVibrate: Boolean = true,
+    /** Play the phone's notification sound for those two moments. */
+    val alertSound: Boolean = true,
+    /** Show a notification with +10s and Stop while a heat cycle runs. */
+    val sessionNotification: Boolean = true,
+    /** Library presets pinned as one-tap chips on the Home screen (ids, in order, at most [MAX_FAVORITES]). */
+    val favorites: List<Long> = emptyList(),
 ) {
     val communityVisible get() = showLeaderboard || showGlobe
 }
@@ -123,6 +131,10 @@ class SettingsStore(private val context: Context) {
         val lastDabs = intPreferencesKey("last_dabs")
         val autoCloud = booleanPreferencesKey("auto_cloud_backup")
         val lastCloud = longPreferencesKey("last_cloud_backup")
+        val alertVibrate = booleanPreferencesKey("alert_vibrate")
+        val alertSound = booleanPreferencesKey("alert_sound")
+        val sessionNotif = booleanPreferencesKey("session_notification")
+        val favorites = stringPreferencesKey("favorites")
     }
 
     val flow: Flow<AppSettings> = combine(context.store.data, context.secrets.data) { p, sec ->
@@ -167,6 +179,10 @@ class SettingsStore(private val context: Context) {
         lastDabs = this[K.lastDabs],
         autoCloudBackup = this[K.autoCloud] ?: true,
         lastCloudBackup = this[K.lastCloud] ?: 0,
+        alertVibrate = this[K.alertVibrate] ?: true,
+        alertSound = this[K.alertSound] ?: true,
+        sessionNotification = this[K.sessionNotif] ?: true,
+        favorites = decodeFavorites(this[K.favorites]),
     )
 
     suspend fun setLastDevice(address: String?, name: String?) = context.store.edit {
@@ -233,9 +249,22 @@ class SettingsStore(private val context: Context) {
     suspend fun setAutoCloudBackup(v: Boolean) = context.store.edit { it[K.autoCloud] = v }
     suspend fun setLastCloudBackup(v: Long) = context.store.edit { it[K.lastCloud] = v }
 
+    suspend fun setAlertVibrate(v: Boolean) = context.store.edit { it[K.alertVibrate] = v }
+    suspend fun setAlertSound(v: Boolean) = context.store.edit { it[K.alertSound] = v }
+    suspend fun setSessionNotification(v: Boolean) = context.store.edit { it[K.sessionNotif] = v }
+    suspend fun setFavorites(ids: List<Long>) = context.store.edit {
+        val clean = ids.distinct().take(MAX_FAVORITES)
+        if (clean.isEmpty()) it.remove(K.favorites) else it[K.favorites] = clean.joinToString(",")
+    }
+
     suspend fun setGithubToken(v: String?) = context.secrets.edit {
         if (v.isNullOrBlank()) it.remove(K.ghToken) else it[K.ghToken] = v.trim()
     }
 }
 
 const val MAX_COMMUNITY_NAME = 20
+
+const val MAX_FAVORITES = 4
+
+internal fun decodeFavorites(v: String?): List<Long> =
+    v?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.distinct()?.take(MAX_FAVORITES) ?: emptyList()

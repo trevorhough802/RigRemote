@@ -91,3 +91,10 @@ New features are never built automatically; they're opened as `Proposal:` issues
 - **Noted for the owner (firmware path, not changed automatically):** a firmware download is only
   checksum-checked when the update server lists a checksum. It does today, but if it ever didn't,
   a wrong file (e.g. a Wi-Fi sign-in page) could be sent to the rig. Raised as a proposal.
+## 2026-12-26 20:30 UTC — features + dark glass (owner request)
+- Approved proposals: #11 (live heat-cycle notification with +10s/Stop, Quick Settings tile) and #19 (refuse firmware that can't be verified by checksum/size).
+- New: session timer ring, at-temperature and hold-ending alerts (vibrate/sound, toggles in Settings), home-screen widget, quick-start favourites (★ a library preset), Insights tab (stats + history + community).
+- Restyle: dark glass cards, ambient glow background, bigger type, 5 tabs (Home, Lights, Presets, Insights, Settings).
+- New permission: POST_NOTIFICATIONS (asked the first time a heat cycle starts). No new network hosts.
+- Tests: 70 pass (new: FirmwareVerifyTest, UsageStatsTest, RemoteControlsTest).
+- CI: build once per change (pull requests, and pushes to main) instead of twice, to stay within the private repository's free minutes. The build number is the run number or one past the published build, whichever is higher, so builds published with `scripts/publish-local.sh` (when Actions can't run) never collide.

@@ -1,9 +1,11 @@
 name: Build
 
-# Builds the debug APK and runs all tests on every push and pull request.
+# Builds and tests every pull request, and every push to main. A branch push with a pull request
+# open is built once (as the pull request), not twice, to save the private repository's minutes.
 # Pushes to main also refresh the "latest" release, so the newest APK is always at one link.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -33,6 +35,17 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
 
+      # The build number must always go up, also after a build published from outside GitHub
+      # (scripts/publish-local.sh): use the run number or one past the published build, whichever is higher.
+      - name: Pick the build number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh release download latest -R "$GITHUB_REPOSITORY" -p version.json -O - 2>/dev/null | jq -r '.versionCode // 0' || echo 0)
+          n=$(( GITHUB_RUN_NUMBER > published ? GITHUB_RUN_NUMBER : published + 1 ))
+          echo "BUILD_NUMBER=$n" >> "$GITHUB_ENV"
+          echo "Build number $n (run $GITHUB_RUN_NUMBER, published ${published:-0})"
+
       - name: Build APKs
         # Release = the optimized build people install; debug = for debugging only.
         run: ./gradlew assembleRelease assembleDebug --stacktrace
@@ -43,9 +56,9 @@ jobs:
       - name: Name the APK
         id: apk
         run: |
-          name="RigRemote-0.1.${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
+          name="RigRemote-0.1.${BUILD_NUMBER}-${GITHUB_SHA::7}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$name"
-          cp app/build/outputs/apk/debug/app-debug.apk "RigRemote-0.1.${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "RigRemote-0.1.${BUILD_NUMBER}-${GITHUB_SHA::7}-debug.apk"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       # Artifacts are a convenience for looking at a run. The repository's artifact storage has a
@@ -73,7 +86,7 @@ jobs:
       # so publishing (and the phones' updates) never depends on the artifact quota.
       - name: Keep the APK for the release job
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: mkdir -p release-apk && cp "${{ steps.apk.outputs.name }}" release-apk/
+        run: mkdir -p release-apk && cp "${{ steps.apk.outputs.name }}" release-apk/ && echo "$BUILD_NUMBER" > release-apk/build-number
 
       - name: Save the APK for the release job
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -106,11 +119,13 @@ jobs:
           # Fixed file name, so the download link never changes:
           # https://github.com/<owner>/<repo>/releases/download/latest/RigRemote-latest.apk
           cp "$(ls release-apk/*.apk | head -1)" RigRemote-latest.apk
+          BUILD_NUMBER=$(cat release-apk/build-number)
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           # version.json is what the app reads to decide whether to update itself. Its notes are the
           # commit's first line (for a merged pull request, the pull request's title).
           jq -n \
-            --argjson code "$GITHUB_RUN_NUMBER" \
-            --arg name "0.1.${GITHUB_RUN_NUMBER}" \
+            --argjson code "$BUILD_NUMBER" \
+            --arg name "0.1.${BUILD_NUMBER}" \
             --arg sha "$(sha256sum RigRemote-latest.apk | cut -d' ' -f1)" \
             --arg commit "$GITHUB_SHA" \
             --arg notes "$(printf '%s\n' "$COMMIT_MESSAGE" | awk 'NR==1 && /^Merge pull request/ {next} NF {print; exit}' | cut -c1-200)" \
@@ -120,7 +135,7 @@ jobs:
           gh release create latest RigRemote-latest.apk version.json \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "Latest build (0.1.${GITHUB_RUN_NUMBER})" \
+            --title "Latest build (0.1.${BUILD_NUMBER})" \
             --notes "Automatic optimized build of ${GITHUB_SHA::7} on main, built $(date -u '+%Y-%m-%d %H:%M UTC').
 
           Install on your phone: download RigRemote-latest.apk and open it. New builds install over the old one and keep your presets and history."
@@ -136,4 +151,4 @@ jobs:
         continue-on-error: true
         env:
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
-        run: src/.github/scripts/notify-update.sh "$GITHUB_RUN_NUMBER"
+        run: src/.github/scripts/notify-update.sh "$BUILD_NUMBER"

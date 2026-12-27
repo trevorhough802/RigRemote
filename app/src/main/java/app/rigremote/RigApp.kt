@@ -16,6 +16,8 @@ import app.rigremote.device.ChargeMonitor
 import app.rigremote.device.CycleTracker
 import app.rigremote.device.PhoneHaptics
 import app.rigremote.device.RigRepository
+import app.rigremote.device.SessionAlerts
+import app.rigremote.device.SystemAlertSound
 import app.rigremote.firmware.FirmwareManager
 import app.rigremote.update.AppUpdater
 import app.rigremote.update.UpdateWorker
@@ -31,6 +33,8 @@ class RigApp : Application() {
     lateinit var firmware: FirmwareManager
     lateinit var haptics: PhoneHaptics
     lateinit var charge: ChargeMonitor
+    lateinit var alerts: SessionAlerts
+    lateinit var remote: app.rigremote.remote.RemoteSurfaces
     lateinit var updater: AppUpdater
     lateinit var cloud: Cloud
     lateinit var community: CommunityService
@@ -47,6 +51,8 @@ class RigApp : Application() {
         firmware.start()
         haptics = PhoneHaptics(this)
         charge = ChargeMonitor(repo, settings, haptics, appScope).also { it.start() }
+        alerts = SessionAlerts(repo, settings, haptics, SystemAlertSound(this), appScope).also { it.start() }
+        remote = app.rigremote.remote.RemoteSurfaces(this, repo, settings, appScope).also { it.start() }
         updater = AppUpdater(this, settings, appScope)
         cloud = Cloud(this)
         community = if (cloud.app != null) FirebaseCommunity(cloud) else PreviewCommunity()

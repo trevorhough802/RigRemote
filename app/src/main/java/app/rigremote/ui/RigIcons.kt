@@ -76,6 +76,11 @@ object RigIcons {
     val Info = icon("info", "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18z", "M12 11v5.5", "M12 7.6v.1")
     val Drop = icon("drop", "M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z")
     val Close = icon("close", "M6 6l12 12M18 6 6 18")
+    val Bell = icon("bell", "M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z", "M10 20.5a2.2 2.2 0 0 0 4 0")
+    val Star = icon("star", "M12 3.8l2.5 5.3 5.8.7-4.3 4 1.1 5.8L12 16.8l-5.1 2.8 1.1-5.8-4.3-4 5.8-.7z")
+    val StarSolid = icon("star-solid", "M12 3.8l2.5 5.3 5.8.7-4.3 4 1.1 5.8L12 16.8l-5.1 2.8 1.1-5.8-4.3-4 5.8-.7z", fill = true)
+    val Chart = icon("chart", "M4.5 19.5h15", "M7.5 16v-5", "M12 16V7", "M16.5 16v-8")
+    val Home = icon("home", "M4.5 10.5 12 4l7.5 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-4V20H5.5a1 1 0 0 1-1-1z")
 
     val Globe = icon(
         "globe",

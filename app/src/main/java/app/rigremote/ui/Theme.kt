@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,7 +80,7 @@ import app.rigremote.protocol.fToC
 // ------------------------------------------------------------------ palette
 
 object Palette {
-    val Bg = Color(0xFF09090C)
+    val Bg = Color(0xFF060608)
     val Surface1 = Color(0xFF121217)
     val Surface2 = Color(0xFF1A1A21)
     val Surface3 = Color(0xFF25252E)
@@ -96,6 +98,12 @@ object Palette {
     val Ok = Color(0xFF34D399)
     val Warn = Color(0xFFFBBF24)
     val Danger = Color(0xFFFF4D6A)
+
+    // Dark glass: translucent fills with a light top edge, over the ambient glow behind every screen.
+    val GlassTop = Color(0x1AFFFFFF)
+    val GlassBottom = Color(0x0AFFFFFF)
+    val GlassEdgeTop = Color(0x38FFFFFF)
+    val GlassEdgeBottom = Color(0x08FFFFFF)
 
     val EmberGradient = Brush.linearGradient(listOf(EmberLight, Ember, EmberDeep))
     val EmberHorizontal = Brush.horizontalGradient(listOf(Ember, EmberDeep))
@@ -124,8 +132,8 @@ private fun t(size: Int, weight: FontWeight, line: Int, track: Double = 0.0) =
     TextStyle(fontFamily = Manrope, fontSize = size.sp, fontWeight = weight, lineHeight = line.sp, letterSpacing = track.sp)
 
 private val typography = Typography(
-    displayLarge = t(64, FontWeight.ExtraBold, 68, -2.0),
-    headlineLarge = t(30, FontWeight.ExtraBold, 36, -0.8),
+    displayLarge = t(68, FontWeight.ExtraBold, 72, -2.4),
+    headlineLarge = t(32, FontWeight.ExtraBold, 38, -1.0),
     headlineMedium = t(24, FontWeight.Bold, 30, -0.5),
     headlineSmall = t(20, FontWeight.Bold, 26, -0.3),
     titleLarge = t(20, FontWeight.Bold, 26, -0.3),
@@ -231,11 +239,56 @@ fun Modifier.pressable(
 }
 
 /** Card surface: soft fill, hairline edge, faint top highlight. */
+/** Frosted-glass surface: a translucent fill and a hairline that catches light on its top edge. */
+fun Modifier.glass(shape: Shape = RoundedCornerShape(28.dp), edge: Brush? = null, strong: Boolean = false): Modifier =
+    this.clip(shape)
+        .background(
+            Brush.verticalGradient(
+                if (strong) listOf(Palette.GlassTop.copy(alpha = 0.16f), Palette.GlassBottom.copy(alpha = 0.07f))
+                else listOf(Palette.GlassTop, Palette.GlassBottom),
+            ),
+        )
+        .border(1.dp, edge ?: Brush.verticalGradient(listOf(Palette.GlassEdgeTop, Palette.GlassEdgeBottom)), shape)
+
+/**
+ * The backdrop behind every screen: near-black with a warm glow at the top and a cool one at
+ * the bottom, so the glass cards have something to be translucent against.
+ */
+@Composable
+fun AmbientBackground(heat: Float = 0f, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxSize().background(Palette.Bg).drawBehind {
+            val w = size.width; val h = size.height
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Palette.Ember.copy(alpha = 0.20f + 0.14f * heat), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(w * 0.15f, h * 0.05f), radius = w * 0.95f,
+                ),
+                radius = w * 0.95f, center = androidx.compose.ui.geometry.Offset(w * 0.15f, h * 0.05f),
+            )
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Palette.EmberDeep.copy(alpha = 0.10f + 0.08f * heat), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(w * 0.95f, h * 0.28f), radius = w * 0.7f,
+                ),
+                radius = w * 0.7f, center = androidx.compose.ui.geometry.Offset(w * 0.95f, h * 0.28f),
+            )
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Palette.Cool.copy(alpha = 0.11f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(w * 0.8f, h * 0.95f), radius = w * 1.0f,
+                ),
+                radius = w * 1.0f, center = androidx.compose.ui.geometry.Offset(w * 0.8f, h * 0.95f),
+            )
+        },
+    )
+}
+
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(18.dp),
-    shape: Shape = RoundedCornerShape(24.dp),
+    padding: PaddingValues = PaddingValues(20.dp),
+    shape: Shape = RoundedCornerShape(28.dp),
     highlight: Brush? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -243,9 +296,7 @@ fun Panel(
         modifier
             .fillMaxWidth()
             .riseIn()
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Palette.Surface2, Palette.Surface1)))
-            .border(1.dp, highlight ?: Brush.verticalGradient(listOf(Palette.HairlineStrong, Palette.Hairline)), shape)
+            .glass(shape, edge = highlight)
             .padding(padding),
         content = content,
     )
@@ -286,7 +337,7 @@ fun RigButton(
     val shape = RoundedCornerShape(height / 2)
     val bg: Brush = when (kind) {
         ButtonKind.Primary -> Palette.EmberGradient
-        ButtonKind.Secondary -> Brush.verticalGradient(listOf(Palette.Surface3, Palette.Surface3))
+        ButtonKind.Secondary -> Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x14FFFFFF)))
         ButtonKind.Danger -> Brush.verticalGradient(listOf(Color(0xFF3A1520), Color(0xFF2E1018)))
         ButtonKind.Ghost -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
     }
@@ -304,7 +355,13 @@ fun RigButton(
             .alpha(if (enabled) 1f else 0.38f)
             .pressable(enabled = enabled, shape = shape) { haptic(tap); onClick() }
             .background(bg, shape)
-            .then(if (kind == ButtonKind.Danger) Modifier.border(1.dp, Palette.Danger.copy(alpha = 0.35f), shape) else Modifier)
+            .then(
+                when (kind) {
+                    ButtonKind.Danger -> Modifier.border(1.dp, Palette.Danger.copy(alpha = 0.35f), shape)
+                    ButtonKind.Secondary -> Modifier.border(1.dp, Brush.verticalGradient(listOf(Palette.GlassEdgeTop, Palette.GlassEdgeBottom)), shape)
+                    else -> Modifier
+                },
+            )
             .padding(horizontal = if (kind == ButtonKind.Ghost) 12.dp else 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -334,8 +391,9 @@ fun RoundButton(
             .size(size)
             .alpha(if (enabled) 1f else 0.38f)
             .pressable(enabled = enabled, shape = CircleShape) { haptic(tap); onClick() }
-            .background(if (filled) Palette.EmberGradient else Brush.verticalGradient(listOf(Palette.Surface3, Palette.Surface2)), CircleShape)
-            .border(1.dp, Palette.HairlineStrong, CircleShape),
+            .then(if (filled) Modifier.shadow(12.dp, CircleShape, ambientColor = Palette.Ember, spotColor = Palette.Ember) else Modifier)
+            .background(if (filled) Palette.EmberGradient else Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x10FFFFFF))), CircleShape)
+            .border(1.dp, Brush.verticalGradient(listOf(Palette.GlassEdgeTop, Palette.GlassEdgeBottom)), CircleShape),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -371,9 +429,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, onSelect: (T) ->
     val shown by animateFloatAsState(if (index >= 0) 1f else 0f, tween(180), label = "segShown")
     BoxWithConstraints(
         modifier
-            .clip(CircleShape)
-            .background(Palette.Bg)
-            .border(1.dp, Palette.Hairline, CircleShape)
+            .glass(CircleShape)
             .padding(4.dp)
             .alpha(if (enabled) 1f else 0.4f),
     ) {
@@ -387,8 +443,8 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, onSelect: (T) ->
                     .fillMaxHeight()
                     .alpha(shown)
                     .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(Palette.Surface3, Palette.Surface2)))
-                    .border(1.dp, Palette.HairlineStrong, CircleShape),
+                    .background(Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x1AFFFFFF))))
+                    .border(1.dp, Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x0DFFFFFF))), CircleShape),
             )
         }
         Row {

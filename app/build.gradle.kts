@@ -44,7 +44,7 @@ android {
     }
 
     // CI sets GITHUB_RUN_NUMBER, so every automatic build is a newer version that installs over the last one.
-    val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    val ciBuild = (System.getenv("BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER"))?.toIntOrNull()
 
     defaultConfig {
         applicationId = "app.rigremote"

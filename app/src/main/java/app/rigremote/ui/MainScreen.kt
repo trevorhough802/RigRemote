@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
@@ -67,11 +68,10 @@ import app.rigremote.ble.BlePermissions
 import app.rigremote.device.Conn
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    CONTROL("Control", RigIcons.Flame),
+    CONTROL("Home", RigIcons.Flame),
     LIGHTS("Lights", RigIcons.Light),
     PRESETS("Presets", RigIcons.Presets),
-    HISTORY("History", RigIcons.History),
-    SOCIAL("Social", RigIcons.Globe),
+    INSIGHTS("Insights", RigIcons.Chart),
     SETTINGS("Settings", RigIcons.Settings),
 }
 
@@ -89,7 +89,6 @@ private fun MainContent(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.CONTROL) }
-    if (tab == Tab.SOCIAL && !settings.communityVisible) tab = Tab.CONTROL
     var showDebug by rememberSaveable { mutableStateOf(false) }
     var showConnect by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -106,6 +105,17 @@ private fun MainContent(vm: MainViewModel) {
             BlePermissions.required.none { p -> activity.shouldShowRequestPermissionRationale(p) }
     }
     val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permTick++ }
+    // Android 13+: ask for notifications the first time a heat cycle starts, for the live notification.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var askedNotif by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(st.sessionActive, settings.sessionNotification) {
+        if (st.sessionActive && settings.sessionNotification && !askedNotif && android.os.Build.VERSION.SDK_INT >= 33 &&
+            !vm.remoteCanNotify()
+        ) {
+            askedNotif = true
+            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val permsOk = remember(permTick, settings.mockMode) { settings.mockMode || BlePermissions.granted(context) }
     val btOn = remember(permTick, settings.mockMode, permsOk) { settings.mockMode || (permsOk && BlePermissions.bluetoothOn(context)) }
 
@@ -138,13 +148,12 @@ private fun MainContent(vm: MainViewModel) {
     val needsConnect = st.conn == Conn.IDLE && settings.lastAddress == null
     val showTabs = permsOk && btOn && !showDebug && !showConnect && !needsConnect
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Palette.Bg)
-            // A faint warm glow at the top gives the dark canvas some depth.
-            .background(Brush.radialGradient(listOf(Color(0x1AFF6A3D), Color.Transparent), center = androidx.compose.ui.geometry.Offset(200f, -100f), radius = 1400f)),
-    ) {
+    val heat by androidx.compose.animation.core.animateFloatAsState(
+        if (st.sessionActive) 1f else 0f, tween(900), label = "ambientHeat",
+    )
+    Box(Modifier.fillMaxSize()) {
+        // The room "warms up" while a heat cycle runs.
+        AmbientBackground(heat)
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Header(
                 title = if (showDebug) "Debug" else st.name ?: settings.lastName ?: "Rig Remote",
@@ -195,8 +204,7 @@ private fun MainContent(vm: MainViewModel) {
                                 Tab.CONTROL -> ControlScreen(vm)
                                 Tab.LIGHTS -> LightsScreen(vm)
                                 Tab.PRESETS -> PresetsScreen(vm)
-                                Tab.HISTORY -> HistoryScreen(vm)
-                                Tab.SOCIAL -> CommunityScreen(vm)
+                                Tab.INSIGHTS -> InsightsScreen(vm)
                                 Tab.SETTINGS -> SettingsScreen(vm, onOpenDebug = { showDebug = true }, onScan = { showConnect = true })
                             }
                         }
@@ -206,7 +214,7 @@ private fun MainContent(vm: MainViewModel) {
         }
 
         if (showTabs) {
-            val tabs = Tab.entries.filter { it != Tab.SOCIAL || settings.communityVisible }
+            val tabs = Tab.entries.toList()
             TabBar(tabs, tab, onSelect = { tab = it }, modifier = Modifier.align(Alignment.BottomCenter))
         }
         SnackbarHost(
@@ -215,7 +223,7 @@ private fun MainContent(vm: MainViewModel) {
         ) { data ->
             Snackbar(
                 data, shape = RoundedCornerShape(16.dp),
-                containerColor = Palette.Surface3, contentColor = Palette.TextHi,
+                containerColor = Color(0xF2202028), contentColor = Palette.TextHi,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -247,7 +255,7 @@ private fun Header(title: String, conn: Conn, mock: Boolean, battery: Int?, char
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ConnectionPill(conn)
@@ -293,8 +301,7 @@ private fun BatteryChip(pct: Int, charging: Boolean) {
         else -> Palette.TextHi
     }
     Row(
-        Modifier.clip(CircleShape).background(Palette.Surface2).border(1.dp, Palette.Hairline, CircleShape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.glass(CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BatteryGlyph(pct, color, Modifier.size(width = 22.dp, height = 11.dp))
@@ -318,16 +325,17 @@ private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modi
     Box(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Palette.Bg.copy(alpha = 0.92f), Palette.Bg)))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Palette.Bg.copy(alpha = 0.85f), Palette.Bg)))
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(Palette.Surface2.copy(alpha = 0.96f))
-                .border(1.dp, Palette.HairlineStrong, RoundedCornerShape(26.dp))
+                .shadow(24.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(RoundedCornerShape(30.dp))
+                .background(Color(0xE6141419))
+                .glass(RoundedCornerShape(30.dp))
                 .padding(6.dp),
         ) {
             val w = maxWidth / tabs.size.coerceAtLeast(1)
@@ -337,9 +345,9 @@ private fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit, modi
                         .offset(x = w * pos)
                         .width(w)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Brush.verticalGradient(listOf(Palette.Ember.copy(alpha = 0.20f), Palette.Ember.copy(alpha = 0.08f))))
-                        .border(1.dp, Palette.Ember.copy(alpha = 0.25f), RoundedCornerShape(20.dp)),
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.verticalGradient(listOf(Palette.Ember.copy(alpha = 0.26f), Palette.Ember.copy(alpha = 0.10f))))
+                        .border(1.dp, Brush.verticalGradient(listOf(Palette.EmberLight.copy(alpha = 0.45f), Palette.Ember.copy(alpha = 0.10f))), RoundedCornerShape(24.dp)),
                 )
             }
             Row {

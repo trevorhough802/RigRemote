@@ -61,6 +61,7 @@ fun PresetsScreen(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
     val names by vm.slotNames.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
+    val favoriteIds = vm.settings.collectAsStateWithLifecycle().value.favorites
     val settings by vm.settings.collectAsStateWithLifecycle()
     val unit = st.unit
     var editing by remember { mutableStateOf<EditTarget?>(null) }
@@ -104,7 +105,7 @@ fun PresetsScreen(vm: MainViewModel) {
         item {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { ListHeader("My library", "Saved on this phone · load into any slot") }
+                Box(Modifier.weight(1f)) { ListHeader("My library", "Saved on this phone · ★ pins one to Home") }
                 RigButton("New", { editing = EditTarget(null, null, "New preset", 500, 30, HeatingProfile.STEADY.id) }, kind = ButtonKind.Secondary, icon = RigIcons.Plus, height = 40.dp)
             }
         }
@@ -123,6 +124,12 @@ fun PresetsScreen(vm: MainViewModel) {
             ) {
                 RigButton("Load to rig", { loading = p }, kind = ButtonKind.Primary, icon = RigIcons.Download, height = 40.dp, enabled = st.connected)
                 Spacer(Modifier.weight(1f))
+                val pinned = p.id in favoriteIds
+                IconAction(
+                    if (pinned) RigIcons.StarSolid else RigIcons.Star,
+                    if (pinned) "Unpin from Home" else "Pin to Home",
+                    tint = if (pinned) Palette.EmberLight else Palette.TextMid,
+                ) { vm.toggleFavorite(p.id) }
                 IconAction(RigIcons.Pencil, "Edit") { editing = EditTarget(null, p, p.name, p.tempF, p.holdSeconds, p.profileId) }
                 IconAction(RigIcons.Trash, "Delete", tint = Palette.Danger) { vm.deleteLibrary(p.id) }
             }
