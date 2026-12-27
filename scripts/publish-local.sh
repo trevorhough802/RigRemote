@@ -2,13 +2,14 @@
 # Builds, tests and publishes the "latest" release from this machine, for when GitHub Actions
 # can't run (for example the private repository's monthly build minutes are used up).
 # Run from a clean checkout of main. Needs JDK 21, the Android SDK, jq, curl, and GitHub API access
-# (GH_TOKEN, or a proxy that adds it). Phones pick the build up at their next update check.
+# (GH_TOKEN with permission to write releases, or a proxy that adds it). Phones pick the build up at their next update check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=${GITHUB_REPOSITORY:-trevorhough802/RigRemote}
 API=https://api.github.com/repos/$REPO
 auth=(); [ -n "${GH_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GH_TOKEN")
 gh_api() { curl -fsS "${auth[@]}" -H "Accept: application/vnd.github+json" "$@"; }
+gh_asset() { curl -fsSL "${auth[@]}" -H "Accept: application/octet-stream" "$API/releases/assets/$1"; }
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit or stash your changes first." >&2; exit 1; }
 sha=$(git rev-parse HEAD)
@@ -19,7 +20,10 @@ git fetch -q origin main
 rel=$(gh_api "$API/releases/tags/latest" || echo '{}')
 vj_id=$(jq -r '.assets[]? | select(.name=="version.json") | .id' <<<"$rel")
 published=0
-[ -n "$vj_id" ] && published=$(gh_api -L -H "Accept: application/octet-stream" "$API/releases/assets/$vj_id" | jq -r '.versionCode // 0')
+if [ -n "$vj_id" ]; then
+  published=$(gh_asset "$vj_id" | jq -r '.versionCode')
+  [[ "$published" =~ ^[0-9]+$ ]] || { echo "Couldn't read the published build number." >&2; exit 1; }
+fi
 export BUILD_NUMBER=$((published + 1))
 echo "Building 0.1.$BUILD_NUMBER from ${sha::7} (published: $published)"
 
